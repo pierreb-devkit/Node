@@ -579,16 +579,41 @@ const oauthErrorRedirect = (res, err, fallbackTitle) => {
 };
 
 /**
+ * Provider error codes that mean the user cancelled or refused the consent
+ * screen — an expected outcome, logged at `warn` rather than `error`.
+ * `access_denied` is the standard OAuth 2.0 code; `user_cancelled_authorize`
+ * is Apple's cancel code.
+ */
+const OAUTH_CONSENT_CANCEL_CODES = new Set(['access_denied', 'user_cancelled_authorize']);
+
+/**
  * @desc Log an OAuth callback failure with a consistent shape. Shared by every
  * failure branch in `oauthCallback` (passport error, no user, and the outer
- * catch-all) so the three sites can't drift on what gets logged.
+ * catch-all) so the three sites can't drift on what gets logged. The strategy
+ * and the cause live in the message itself so error trackers group failures
+ * per provider and per cause. A cancelled or refused consent (no user returned,
+ * or a cancel code from the provider) is expected and logged at `warn`; any
+ * other failure stays at `error`. Never logs a token, an auth code or a profile.
  * @param {string} strategy - OAuth strategy name (req.params.strategy)
- * @param {Object|null} errArg - the error to log (may be null for the !user case)
+ * @param {Object|null} errArg - the error to log (null for the !user case)
  * @returns {void}
  */
 const logOAuthCallbackFailure = (strategy, errArg) => {
-  logger.error('OAuth callback failed', {
-    err: { message: errArg?.message, code: errArg?.code, stack: errArg?.stack },
+  if (!errArg) {
+    logger.warn(`OAuth callback failed (${strategy}): no user returned`, { strategy });
+    return;
+  }
+  // `code` can come straight from the provider redirect (`?error=…`, sent by
+  // anyone before any state check): bound it so a crafted value can't forge a
+  // log line or explode the tracker's grouping. The raw value stays in props.
+  const code = String(errArg.code || errArg.name || 'UNKNOWN')
+    .slice(0, 64)
+    .replace(/[^\w.-]/g, '_');
+  // Only an authorization-step cancel is expected; a TokenError carrying the same code is a real exchange failure.
+  const isConsentCancel = errArg.name === 'AuthorizationError' && OAUTH_CONSENT_CANCEL_CODES.has(errArg.code);
+  const level = isConsentCancel ? 'warn' : 'error';
+  logger[level](`OAuth callback failed (${strategy}): ${code}`, {
+    err: { message: errArg.message, code: errArg.code, stack: errArg.stack },
     strategy,
   });
 };

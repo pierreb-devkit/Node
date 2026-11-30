@@ -289,6 +289,13 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     expect(cookies.TOKEN).toBeUndefined();
     expect(redirectCalls[0]).toMatchObject({ code: 302 });
     expect(redirectCalls[0].url).toMatch(/\/token/);
+    // A real server failure stays at error, with strategy and cause in the message.
+    const { default: logger } = await import('../../../lib/services/logger.js');
+    expect(logger.error).toHaveBeenCalledWith(
+      'OAuth callback failed (google): Error',
+      expect.objectContaining({ strategy: 'google' }),
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   test('a throw AFTER the success redirect already sent headers does not attempt a second redirect (headersSent guard)', async () => {
