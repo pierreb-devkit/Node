@@ -887,6 +887,30 @@ describe('Auth integration tests:', () => {
       strategySpy.mockRestore();
     });
 
+    test('should bound a provider-supplied error code in the log message', async () => {
+      const hostileErr = new Error('bad');
+      hostileErr.code = `evil\nforged line ${'x'.repeat(200)}`;
+      const strategySpy = jest.spyOn(passport, '_strategy').mockReturnValue({});
+      const authenticateSpy = jest.spyOn(passport, 'authenticate').mockImplementationOnce(
+        (strategy, callback) => () => callback(hostileErr, null),
+      );
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      const mockReq = { params: { strategy: 'google' }, body: {} };
+      const mockRes = { cookie() { return this; }, redirect() {} };
+
+      await AuthController.oauthCallback(mockReq, mockRes, () => {});
+
+      const [message, props] = errorSpy.mock.calls[0];
+      const loggedCode = message.replace('OAuth callback failed (google): ', '');
+      expect(loggedCode).toMatch(/^[\w.-]{1,64}$/);
+      expect(loggedCode.startsWith('evil_forged_line_')).toBe(true);
+      expect(props.err.code).toBe(hostileErr.code);
+
+      errorSpy.mockRestore();
+      authenticateSpy.mockRestore();
+      strategySpy.mockRestore();
+    });
+
     test('should log and redirect with canonical envelope when no user is returned by passport', async () => {
       const strategySpy = jest.spyOn(passport, '_strategy').mockReturnValue({});
       const authenticateSpy = jest.spyOn(passport, 'authenticate').mockImplementationOnce(

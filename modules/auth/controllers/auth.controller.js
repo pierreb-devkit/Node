@@ -603,7 +603,12 @@ const logOAuthCallbackFailure = (strategy, errArg) => {
     logger.warn(`OAuth callback failed (${strategy}): no user returned`, { strategy });
     return;
   }
-  const code = errArg.code || errArg.name || 'UNKNOWN';
+  // `code` can come straight from the provider redirect (`?error=…`, sent by
+  // anyone before any state check): bound it so a crafted value can't forge a
+  // log line or explode the tracker's grouping. The raw value stays in props.
+  const code = String(errArg.code || errArg.name || 'UNKNOWN')
+    .slice(0, 64)
+    .replace(/[^\w.-]/g, '_');
   const level = OAUTH_CONSENT_CANCEL_CODES.has(errArg.code) ? 'warn' : 'error';
   logger[level](`OAuth callback failed (${strategy}): ${code}`, {
     err: { message: errArg.message, code: errArg.code, stack: errArg.stack },
