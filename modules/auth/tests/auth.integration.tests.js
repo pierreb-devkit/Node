@@ -753,7 +753,7 @@ describe('Auth integration tests:', () => {
       await AuthController.oauthCallback(mockReq, mockRes, () => {});
 
       expect(loggerSpy).toHaveBeenCalledWith(
-        'OAuth callback failed',
+        'OAuth callback failed (google): OAUTH_TOKEN_EXCHANGE',
         expect.objectContaining({
           err: expect.objectContaining({
             message: 'token exchange failed',
@@ -852,12 +852,48 @@ describe('Auth integration tests:', () => {
       strategySpy.mockRestore();
     });
 
+    test.each(['user_cancelled_authorize', 'access_denied'])('should log a cancelled consent (%s) at warn, not error', async (cancelCode) => {
+      const cancelErr = new Error('The user cancelled the consent screen');
+      cancelErr.name = 'AuthorizationError';
+      cancelErr.code = cancelCode;
+      const strategySpy = jest.spyOn(passport, '_strategy').mockReturnValue({});
+      const authenticateSpy = jest.spyOn(passport, 'authenticate').mockImplementationOnce(
+        (strategy, callback) => () => callback(cancelErr, null),
+      );
+      const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      const redirectCalls = [];
+      const mockReq = { params: { strategy: 'apple' }, body: {} };
+      const mockRes = {
+        cookie() { return this; },
+        redirect(code, url) { redirectCalls.push({ code, url }); },
+      };
+
+      await AuthController.oauthCallback(mockReq, mockRes, () => {});
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        `OAuth callback failed (apple): ${cancelCode}`,
+        expect.objectContaining({
+          err: expect.objectContaining({ code: cancelCode }),
+          strategy: 'apple',
+        }),
+      );
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(redirectCalls[0].code).toBe(302);
+
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      authenticateSpy.mockRestore();
+      strategySpy.mockRestore();
+    });
+
     test('should log and redirect with canonical envelope when no user is returned by passport', async () => {
       const strategySpy = jest.spyOn(passport, '_strategy').mockReturnValue({});
       const authenticateSpy = jest.spyOn(passport, 'authenticate').mockImplementationOnce(
         (strategy, callback) => () => callback(null, null),
       );
-      const loggerSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      const loggerSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
       const redirectCalls = [];
       const mockReq = { params: { strategy: 'google' }, body: {} };
       const mockRes = {
@@ -867,17 +903,8 @@ describe('Auth integration tests:', () => {
 
       await AuthController.oauthCallback(mockReq, mockRes, () => {});
 
-      expect(loggerSpy).toHaveBeenCalledWith(
-        'OAuth callback failed',
-        expect.objectContaining({
-          err: expect.objectContaining({
-            message: undefined,
-            code: undefined,
-            stack: undefined,
-          }),
-          strategy: 'google',
-        }),
-      );
+      expect(loggerSpy).toHaveBeenCalledWith('OAuth callback failed (google): no user returned', { strategy: 'google' });
+      expect(errorSpy).not.toHaveBeenCalled();
       expect(redirectCalls[0].code).toBe(302);
       expect(redirectCalls[0].url).not.toContain('error={}');
 
@@ -896,6 +923,7 @@ describe('Auth integration tests:', () => {
       });
 
       loggerSpy.mockRestore();
+      errorSpy.mockRestore();
       authenticateSpy.mockRestore();
       strategySpy.mockRestore();
     });
