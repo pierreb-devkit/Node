@@ -609,7 +609,9 @@ const logOAuthCallbackFailure = (strategy, errArg) => {
   const code = String(errArg.code || errArg.name || 'UNKNOWN')
     .slice(0, 64)
     .replace(/[^\w.-]/g, '_');
-  const level = OAUTH_CONSENT_CANCEL_CODES.has(errArg.code) ? 'warn' : 'error';
+  // Only an authorization-step cancel is expected; a TokenError carrying the same code is a real exchange failure.
+  const isConsentCancel = errArg.name === 'AuthorizationError' && OAUTH_CONSENT_CANCEL_CODES.has(errArg.code);
+  const level = isConsentCancel ? 'warn' : 'error';
   logger[level](`OAuth callback failed (${strategy}): ${code}`, {
     err: { message: errArg.message, code: errArg.code, stack: errArg.stack },
     strategy,

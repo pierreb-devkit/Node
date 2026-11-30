@@ -887,6 +887,30 @@ describe('Auth integration tests:', () => {
       strategySpy.mockRestore();
     });
 
+    test('should keep a TokenError with a cancel code at error level', async () => {
+      const tokenErr = new Error('token exchange refused');
+      tokenErr.name = 'TokenError';
+      tokenErr.code = 'access_denied';
+      const strategySpy = jest.spyOn(passport, '_strategy').mockReturnValue({});
+      const authenticateSpy = jest.spyOn(passport, 'authenticate').mockImplementationOnce(
+        (strategy, callback) => () => callback(tokenErr, null),
+      );
+      const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      const mockReq = { params: { strategy: 'google' }, body: {} };
+      const mockRes = { cookie() { return this; }, redirect() {} };
+
+      await AuthController.oauthCallback(mockReq, mockRes, () => {});
+
+      expect(errorSpy).toHaveBeenCalledWith('OAuth callback failed (google): access_denied', expect.any(Object));
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      authenticateSpy.mockRestore();
+      strategySpy.mockRestore();
+    });
+
     test('should bound a provider-supplied error code in the log message', async () => {
       const hostileErr = new Error('bad');
       hostileErr.code = `evil\nforged line ${'x'.repeat(200)}`;
