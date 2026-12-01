@@ -14,8 +14,10 @@
  */
 import { afterAll } from '@jest/globals';
 
-afterAll(() => {
+afterAll(async () => {
   const stores = globalThis[Symbol.for('devkit.rateLimiter.stores')];
-  stores?.forEach((store) => store.shutdown?.());
-  stores?.clear();
+  if (!stores) return;
+  const pending = [...stores].map((store) => store.shutdown?.());
+  stores.clear();
+  await Promise.all(pending);
 });
