@@ -11,7 +11,7 @@
  *
  * Memory `feedback_codacy_meta_tests_avoid`: no meta-tests / orchestrators here.
  */
-import { describe, test, expect } from '@jest/globals';
+import { jest, describe, test, expect } from '@jest/globals';
 
 /**
  * Applies the suffix logic extracted from `config/index.js` to a base URI.
@@ -80,5 +80,22 @@ describe('config/index.js unified DB suffix (_p{pid}_w{workerId})', () => {
     const uri = applySuffix(ciUri, 55555, '2');
     expect(uri).toBe('mongodb://localhost:27017/NodeTest_p55555_w2');
     expect(/test/i.test(new URL(uri).pathname.replace(/^\//, ''))).toBe(true);
+  });
+});
+
+describe('config/index.js run pid (#4367)', () => {
+  test('a jest worker names its DB after the run pid exported by globalSetup, not its own pid', async () => {
+    const original = process.env.DEVKIT_TEST_RUN_PID;
+    process.env.DEVKIT_TEST_RUN_PID = '4242';
+    try {
+      jest.resetModules();
+      const { default: config } = await import('../../config/index.js');
+      const dbName = new URL(config.db.uri).pathname.replace(/^\//, '');
+      expect(dbName).toMatch(new RegExp(`_p4242_w${process.env.JEST_WORKER_ID ?? '0'}$`));
+    } finally {
+      if (original === undefined) delete process.env.DEVKIT_TEST_RUN_PID;
+      else process.env.DEVKIT_TEST_RUN_PID = original;
+      jest.resetModules();
+    }
   });
 });
