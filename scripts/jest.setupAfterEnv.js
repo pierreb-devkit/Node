@@ -17,7 +17,8 @@ import { afterAll } from '@jest/globals';
 afterAll(async () => {
   const stores = globalThis[Symbol.for('devkit.rateLimiter.stores')];
   if (!stores) return;
-  const pending = [...stores].map((store) => store.shutdown?.());
+  // Keep in step with closeLimiters in lib/middlewares/rateLimiter.js.
+  const closing = [...stores];
   stores.clear();
-  await Promise.all(pending);
+  await Promise.allSettled(closing.map(async (store) => store.shutdown?.()));
 });
