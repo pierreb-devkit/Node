@@ -36,6 +36,11 @@ import dbNameOf from './jest.dbName.js';
  * @returns {Promise<void>}
  */
 export default async () => {
+  // One run = one pid in every DB name: jest workers inherit this key and
+  // config/index.js uses it instead of their own pid, so globalTeardown can
+  // drop all `_p<pid>_w*` databases of the run (#4367).
+  process.env.DEVKIT_TEST_RUN_PID = String(process.pid);
+
   // Guard: resolve the DB first and abort the whole run on a non-test name.
   // Deliberately outside any try/catch so the throw reaches jest.
   const config = (await import('../config/index.js')).default;

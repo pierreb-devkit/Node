@@ -28,6 +28,7 @@ jest.unstable_mockModule('mongoose', () => ({
 
 describe('scripts/jest.globalSetup safety guards', () => {
   const originalNodeEnv = process.env.NODE_ENV;
+  const originalRunPid = process.env.DEVKIT_TEST_RUN_PID;
   let warnSpy;
 
   beforeEach(() => {
@@ -44,6 +45,8 @@ describe('scripts/jest.globalSetup safety guards', () => {
     // `delete` when the variable was originally absent.
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
+    if (originalRunPid === undefined) delete process.env.DEVKIT_TEST_RUN_PID;
+    else process.env.DEVKIT_TEST_RUN_PID = originalRunPid;
     jest.resetModules();
   });
 
@@ -115,6 +118,19 @@ describe('scripts/jest.globalSetup safety guards', () => {
     // Minimum: both phases connected + disconnected at least once each
     expect(connect.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(disconnect.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('exports the run pid as DEVKIT_TEST_RUN_PID for the workers and globalTeardown (#4367)', async () => {
+    process.env.NODE_ENV = 'test';
+    delete process.env.DEVKIT_TEST_RUN_PID;
+    jest.unstable_mockModule('../../config/index.js', () => ({
+      default: { db: { uri: 'mongodb://localhost:27017/NodeTest' }, files: { mongooseModels: [] } },
+    }));
+    const { default: globalSetup } = await import('../jest.globalSetup.js');
+
+    await globalSetup();
+
+    expect(process.env.DEVKIT_TEST_RUN_PID).toBe(String(process.pid));
   });
 
   test('accepts a multi-host URI: skips the drop outside NODE_ENV=test without throwing', async () => {
