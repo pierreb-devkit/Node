@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Rate-limit stores closed with the app and after each test file (2026-12-01)
+
+- Every limiter from `lib/middlewares/rateLimiter.js` now tracks its store; `closeLimiters()` shuts them down (clears the MemoryStore cleanup interval). `lib/app.js` `shutdown()` calls it.
+- A new jest `setupFilesAfterEnv` (`scripts/jest.setupAfterEnv.js`) closes them after every test file, so test files that start the app and never close it no longer stay in memory for the rest of the run. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project with its own jest config keeps `setupFilesAfterEnv: ['./scripts/jest.setupAfterEnv.js']` (add it next to any setup file of its own).
+3. A project that calls `rateLimit()` from `express-rate-limit` directly should use `createLimiter(opts)` from `lib/middlewares/rateLimiter.js` instead, so its store is closed the same way.
+
+---
+
 ## Team invites outside the referral invite limits (2026-11-25)
 
 - `invitations.maxLifetime` now counts and caps **platform** invites only. An organization invite (`POST /api/organizations/:organizationId/invitations`) is never capped and no longer counts toward an inviter's total. No stored shape change, no migration: the count filters on the existing `organizationId: null`.
