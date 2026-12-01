@@ -8,13 +8,14 @@
  * app and never close it, so the teardown runs here, once per file, rather than
  * in a hook each file must remember.
  *
- * The import is dynamic and inside afterAll: a top-level import would load the
- * real config before a test file registers its own module mocks. A file that
- * mocks the rate limiter gets its mock back, without closeLimiters.
+ * The stores are read from the file's global object (see lib/middlewares/rateLimiter.js),
+ * never by importing the limiter: an import would load the real config chain
+ * under whatever module mocks the test file registered.
  */
 import { afterAll } from '@jest/globals';
 
-afterAll(async () => {
-  const { closeLimiters } = await import('../lib/middlewares/rateLimiter.js');
-  closeLimiters?.();
+afterAll(() => {
+  const stores = globalThis[Symbol.for('devkit.rateLimiter.stores')];
+  stores?.forEach((store) => store.shutdown?.());
+  stores?.clear();
 });
