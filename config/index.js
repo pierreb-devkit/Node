@@ -201,12 +201,14 @@ const initGlobalConfig = async () => {
   //     (each process has a distinct pid; workerId = '0' when JEST_WORKER_ID is unset).
   //   - Jest --maxWorkers > 1 within a single invocation (each worker has a distinct
   //     JEST_WORKER_ID; pid anchors the invocation, workerId anchors the in-process worker).
+  // pid is the jest main process pid, exported by globalSetup as DEVKIT_TEST_RUN_PID: a jest
+  // child worker has its own process.pid, and globalTeardown drops `_p${pid}_w*` (#4367).
   // The globalSetup main process (no JEST_WORKER_ID) gets suffix _p${pid}_w0 — it always
   // operates on the correct unsuffixed-for-sibling-isolation URI for drop+migrate.
   // CI sets DEVKIT_NODE_db_uri explicitly (Layer 4), so the suffix appends after that
   // override and remains unique across concurrent CI runs on the same mongod.
   if (process.env.NODE_ENV === 'test') {
-    const pid = process.pid;
+    const pid = process.env.DEVKIT_TEST_RUN_PID ?? process.pid;
     const workerId = process.env.JEST_WORKER_ID ?? '0';
     const suffix = `_p${pid}_w${workerId}`;
     const uri = config.db?.uri ?? '';

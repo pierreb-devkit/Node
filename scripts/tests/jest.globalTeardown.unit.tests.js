@@ -1,23 +1,31 @@
 /**
- * Unit tests for jest globalTeardown safety guards (#3515).
+ * Unit tests for jest globalTeardown (#3515, #4367).
  *
  * Mirrors the globalSetup contract: refuse to drop when NODE_ENV is not
  * "test" or when the resolved DB name does not match /test/i, swallow
- * connection errors, and always disconnect even when dropDatabase fails.
+ * connection errors, and always close the connection even when a drop fails.
+ * Drops every `<base>_p<pid>_w<n>` database of the run, and only those.
  */
 import { jest, describe, test, expect, beforeEach, afterEach } from '@jest/globals';
 
-const connect = jest.fn(async () => {});
+let serverDbs = [];
 const dropDatabase = jest.fn(async () => {});
-const disconnect = jest.fn(async () => {});
+const close = jest.fn(async () => {});
+const listDatabases = jest.fn(async () => ({ databases: serverDbs.map((name) => ({ name })) }));
+const conn = {
+  client: {
+    db: (name) => ({ admin: () => ({ listDatabases }), dropDatabase: () => dropDatabase(name) }),
+  },
+  close,
+};
+const asPromise = jest.fn(async () => conn);
+const connect = jest.fn(() => ({ asPromise }));
 
 jest.unstable_mockModule('mongoose', () => ({
-  default: {
-    connect,
-    disconnect,
-    connection: { dropDatabase },
-  },
+  default: { createConnection: connect },
 }));
+
+const dropped = () => dropDatabase.mock.calls.map(([name]) => name);
 
 describe('scripts/jest.globalTeardown safety guards', () => {
   const originalNodeEnv = process.env.NODE_ENV;
@@ -25,8 +33,10 @@ describe('scripts/jest.globalTeardown safety guards', () => {
 
   beforeEach(() => {
     connect.mockClear();
+    asPromise.mockClear();
     dropDatabase.mockClear();
-    disconnect.mockClear();
+    close.mockClear();
+    serverDbs = [];
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
@@ -45,7 +55,7 @@ describe('scripts/jest.globalTeardown safety guards', () => {
 
     expect(connect).not.toHaveBeenCalled();
     expect(dropDatabase).not.toHaveBeenCalled();
-    expect(disconnect).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('NODE_ENV is "myproject"'));
   });
 
@@ -76,8 +86,8 @@ describe('scripts/jest.globalTeardown safety guards', () => {
     // Critical: teardown must use the resolved URI, not a hardcoded string —
     // otherwise per-pid orphan DBs would accumulate forever.
     expect(connect).toHaveBeenCalledWith(perPidUri);
-    expect(dropDatabase).toHaveBeenCalledTimes(1);
-    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(dropped()).toEqual([`NodeTest_${process.pid}`]);
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   test('drops a multi-host test DB (same name parsing as globalSetup)', async () => {
@@ -91,12 +101,35 @@ describe('scripts/jest.globalTeardown safety guards', () => {
     await globalTeardown();
 
     expect(connect).toHaveBeenCalledWith(uri);
-    expect(dropDatabase).toHaveBeenCalledTimes(1);
+    expect(dropped()).toEqual(['NodeTest_7']);
+  });
+
+  test('drops every worker DB of the run and nothing else (#4367)', async () => {
+    process.env.NODE_ENV = 'test';
+    jest.unstable_mockModule('../../config/index.js', () => ({
+      default: { db: { uri: 'mongodb://localhost:27017/NodeTest_p123_w0' } },
+    }));
+    serverDbs = [
+      'admin',
+      'NodeTest_p123_w0',
+      'NodeTest_p123_w1',
+      'NodeTest_p123_w12',
+      'NodeTest_p1234_w1', // another run whose pid starts with 123
+      'NodeTest_p12_w1', // another run whose pid is a prefix of 123
+      'NodeTest_p123_w1_x', // not a worker DB
+      'OtherTest_p123_w1', // another base
+    ];
+    const { default: globalTeardown } = await import('../jest.globalTeardown.js');
+
+    await globalTeardown();
+
+    expect(dropped()).toEqual(['NodeTest_p123_w0', 'NodeTest_p123_w1', 'NodeTest_p123_w12']);
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   test('swallows errors when MongoDB is unreachable (no failed exit code)', async () => {
     process.env.NODE_ENV = 'test';
-    connect.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    asPromise.mockRejectedValueOnce(new Error('ECONNREFUSED'));
     jest.unstable_mockModule('../../config/index.js', () => ({
       default: { db: { uri: 'mongodb://localhost:27017/NodeTest_999' } },
     }));
@@ -104,14 +137,13 @@ describe('scripts/jest.globalTeardown safety guards', () => {
 
     await expect(globalTeardown()).resolves.toBeUndefined();
     expect(dropDatabase).not.toHaveBeenCalled();
-    // Connect rejected → no live connection → disconnect must NOT be called
-    // (calling it would throw on Mongoose's disconnected state and pollute
-    // the warn log with a misleading second error).
-    expect(disconnect).not.toHaveBeenCalled();
+    // Connect rejected → no live connection → close must NOT be called
+    // (it would pollute the warn log with a misleading second error).
+    expect(close).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Skipped drop'));
   });
 
-  test('disconnects even when dropDatabase() fails (no dangling connection)', async () => {
+  test('closes the connection even when dropDatabase() fails (no dangling connection)', async () => {
     process.env.NODE_ENV = 'test';
     dropDatabase.mockRejectedValueOnce(new Error('drop failed'));
     jest.unstable_mockModule('../../config/index.js', () => ({
@@ -122,6 +154,6 @@ describe('scripts/jest.globalTeardown safety guards', () => {
     await expect(globalTeardown()).resolves.toBeUndefined();
     expect(connect).toHaveBeenCalledTimes(1);
     expect(dropDatabase).toHaveBeenCalledTimes(1);
-    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

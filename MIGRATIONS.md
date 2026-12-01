@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Jest worker databases are named by the run pid and all dropped at the end (2026-12-01)
+
+- Worker test databases are now named `_p<runPid>_w<n>`, where the run pid is exported by `scripts/jest.globalSetup.js` as `DEVKIT_TEST_RUN_PID`. `scripts/jest.globalTeardown.js` drops every database of the run, so worker databases no longer pile up (pierreb-devkit/Node#4367).
+- Two runs on different hosts sharing one mongod could pick the same pid and collide on a database name.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project with its own `globalSetup` must set `process.env.DEVKIT_TEST_RUN_PID = String(process.pid)` too, or its worker databases keep leaking.
+
+---
+
 ## Team invites outside the referral invite limits (2026-11-25)
 
 - `invitations.maxLifetime` now counts and caps **platform** invites only. An organization invite (`POST /api/organizations/:organizationId/invitations`) is never capped and no longer counts toward an inviter's total. No stored shape change, no migration: the count filters on the existing `organizationId: null`.
