@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Failed sign-in throws code UNAUTHORIZED instead of SERVICE_ERROR (2026-12-03)
+
+- `modules/auth/services/auth.service.js` `authenticate()`: an unknown email and a wrong password now both throw `AppError` with `code: 'UNAUTHORIZED'` (was `SERVICE_ERROR`). Message, status 401 and the timing-equalising dummy compare are unchanged.
+- `modules/auth/strategies/auth.local.strategy.js` maps the new code to a plain auth failure. The `/api/auth/signin` response is unchanged: 401, `errorCode: 'UNAUTHORIZED'`, the same body for both cases.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. Code that calls `AuthService.authenticate()` directly and checks `err.code === 'SERVICE_ERROR'` for bad credentials must check `'UNAUTHORIZED'` instead. Other `SERVICE_ERROR` uses are unchanged.
+
+---
+
 ## Client errors (4xx) answer a real errorCode instead of SERVER_ERROR (2026-12-03)
 
 - `lib/helpers/responses.js` `error()`: when the error carries no domain code (no string `code`, or the `AppError` default `SERVER_ERROR`), a 4xx now answers a code derived from its status: 400 `BAD_REQUEST`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 405 `METHOD_NOT_ALLOWED`, 409 `CONFLICT`, 422 `VALIDATION_ERROR`, 429 `TOO_MANY_REQUESTS`, any other 4xx `CLIENT_ERROR`.
