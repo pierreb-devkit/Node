@@ -26,12 +26,12 @@ services:
       - /opt/mean.js/public
       - /opt/mean.js/uploads
   db:
-    image: mongo:3.2
+    image: mongo:8.0
     restart: always
     volumes_from:
       - db-data
   db-data:
-    image: mongo:3.2
+    image: mongo:8.0
     volumes:
       - /data/db
       - /var/lib/mongodb
