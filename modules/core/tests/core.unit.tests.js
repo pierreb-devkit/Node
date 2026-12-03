@@ -354,7 +354,31 @@ describe('Core unit tests:', () => {
 
       expect(mockRes.status).toHaveBeenCalledWith(401);
       expect(result.status).toBe(401);
-      expect(result.errorCode).toBe('SERVER_ERROR');
+      expect(result.errorCode).toBe('UNAUTHORIZED');
+    });
+
+    it('should derive errorCode from a 4xx status when the error carries no domain code', () => {
+      const mockRes = {
+        status: jest.fn().mockReturnThis(),
+        json: jest.fn(),
+      };
+
+      expect(responses.error(mockRes, 400, 'Bad Request')().errorCode).toBe('BAD_REQUEST');
+      expect(responses.error(mockRes, 403, 'Forbidden')().errorCode).toBe('FORBIDDEN');
+      expect(responses.error(mockRes, 404, 'Not Found')().errorCode).toBe('NOT_FOUND');
+      expect(responses.error(mockRes, 405, 'Method Not Allowed')().errorCode).toBe('METHOD_NOT_ALLOWED');
+      expect(responses.error(mockRes, 409, 'Conflict')().errorCode).toBe('CONFLICT');
+      expect(responses.error(mockRes, 422, 'Unprocessable Entity')().errorCode).toBe('VALIDATION_ERROR');
+      expect(responses.error(mockRes, 429, 'Too Many Requests')().errorCode).toBe('TOO_MANY_REQUESTS');
+      expect(responses.error(mockRes, 418)().errorCode).toBe('CLIENT_ERROR');
+      // AppError defaults its code to SERVER_ERROR: on a 4xx that default reads as "no code"
+      expect(responses.error(mockRes)(new AppError('Missing', { status: 404 })).errorCode).toBe('NOT_FOUND');
+      // a real domain code still wins on a 4xx
+      expect(responses.error(mockRes)(new AppError('Revoked', { status: 403, code: 'INVITE_REVOKED' })).errorCode).toBe('INVITE_REVOKED');
+      // 5xx keeps SERVER_ERROR
+      expect(responses.error(mockRes, 500)().errorCode).toBe('SERVER_ERROR');
+      expect(responses.error(mockRes)(new AppError('Boom')).errorCode).toBe('SERVER_ERROR');
+      expect(responses.error(mockRes, 503)().errorCode).toBe('SERVER_ERROR');
     });
 
     it('should answer 422 for driver and schema errors that carry no status', () => {
