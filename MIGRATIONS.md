@@ -17,6 +17,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Tests and compose files run MongoDB 8.0 (2026-12-03)
+
+- CI (`CI.yml`, `release.yml`) and `docker-compose.test.yml` run `mongo:8.0` (was `mongo:7`). `docker-compose.yml` is pinned to `mongo:8.0` (was `mongo:latest`). `docker-compose-production.yml` moves from `mongo:3.2` to `mongo:8.0`. The driver (mongoose 9 / mongodb 7.x) already supports 8.0. No code change, no data migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A local dev volume created by a newer `mongo:latest` (8.2+) will not start on 8.0 (no downgrade): recreate the volume.
+3. Anyone running `docker-compose-production.yml` on an existing data volume: mongod upgrades one major version at a time, so a 3.2 volume cannot start on 8.0 directly. Treat the file as a fresh-install image, or upgrade the data stepwise first.
+
+---
+
 ## Rate-limit stores closed with the app and after each test file (2026-12-01)
 
 - Every limiter from `lib/middlewares/rateLimiter.js` now tracks its store; `closeLimiters()` shuts them down (clears the MemoryStore cleanup interval). `lib/app.js` `shutdown()` calls it.

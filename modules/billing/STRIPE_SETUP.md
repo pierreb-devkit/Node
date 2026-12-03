@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- **MongoDB ≥ 5.2** — the billing module uses `$sortArray` (added in 5.2). On older versions (e.g. 5.0.x) the `billing.extraBalance.listLedger.perf.integration.tests.js` suite fails with `Unrecognized expression '$sortArray'`. CI runs `mongo:7` and is unaffected.
+- **MongoDB ≥ 5.2** — the billing module uses `$sortArray` (added in 5.2). On older versions (e.g. 5.0.x) the `billing.extraBalance.listLedger.perf.integration.tests.js` suite fails with `Unrecognized expression '$sortArray'`. CI runs `mongo:8.0` and is unaffected.
 
 ---
 
