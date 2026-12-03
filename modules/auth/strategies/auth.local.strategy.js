@@ -26,7 +26,7 @@ export default () => {
           if (err instanceof AppError && err.code === 'ACCOUNT_LOCKED') {
             return done(err);
           }
-          if (err instanceof AppError && err.code === 'SERVICE_ERROR') {
+          if (err instanceof AppError && err.code === 'UNAUTHORIZED') {
             return done(null, false, { message: 'Invalid email or password' });
           }
           return done(err);

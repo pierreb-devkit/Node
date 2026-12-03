@@ -94,7 +94,11 @@ describe('Auth service unit tests:', () => {
   describe('authenticate()', () => {
     test('should throw when user is not found', async () => {
       mockGetBrut.mockResolvedValueOnce(null);
-      await expect(AuthService.authenticate('a@b.com', 'pass')).rejects.toThrow('invalid user or password.');
+      await expect(AuthService.authenticate('a@b.com', 'pass')).rejects.toMatchObject({
+        message: 'invalid user or password.',
+        status: 401,
+        code: 'UNAUTHORIZED',
+      });
     });
 
     test('should run a dummy password compare on the unknown-user path to equalise timing (anti-enumeration)', async () => {
@@ -125,7 +129,11 @@ describe('Auth service unit tests:', () => {
       // recordFailedAttempt re-reads user via getBrut after atomic $inc
       mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', failedLoginAttempts: 1 });
       mockBcryptCompare.mockResolvedValueOnce(false);
-      await expect(AuthService.authenticate('a@b.com', 'wrong')).rejects.toThrow('invalid user or password.');
+      await expect(AuthService.authenticate('a@b.com', 'wrong')).rejects.toMatchObject({
+        message: 'invalid user or password.',
+        status: 401,
+        code: 'UNAUTHORIZED',
+      });
     });
   });
 

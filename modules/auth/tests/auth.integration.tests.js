@@ -1980,6 +1980,13 @@ describe('Auth integration tests:', () => {
       }
     });
 
+    test('should answer the same 401 UNAUTHORIZED body for a wrong password and an unknown email', async () => {
+      const wrongPassword = await agent.post('/api/auth/signin').send({ email: lockEmail, password: 'WrongP@ss123' }).expect(401);
+      const unknownEmail = await agent.post('/api/auth/signin').send({ email: 'nobody-signin@test.com', password: 'WrongP@ss123' }).expect(401);
+      expect(wrongPassword.body.errorCode).toBe('UNAUTHORIZED');
+      expect(unknownEmail.body).toEqual(wrongPassword.body);
+    });
+
     test('should lock account after max failed attempts and return 423', async () => {
       const maxAttempts = config.auth?.lockout?.maxAttempts ?? 5;
       try {
