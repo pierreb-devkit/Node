@@ -132,7 +132,7 @@ describe('Billing admin integration tests:', () => {
             message: 'Unauthorized',
             code: 403,
             status: 403,
-            errorCode: 'SERVER_ERROR',
+            errorCode: 'FORBIDDEN',
             description: 'User is not authorized',
           });
         }),

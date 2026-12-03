@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Client errors (4xx) answer a real errorCode instead of SERVER_ERROR (2026-12-03)
+
+- `lib/helpers/responses.js` `error()`: when the error carries no domain code (no string `code`, or the `AppError` default `SERVER_ERROR`), a 4xx now answers a code derived from its status: 400 `BAD_REQUEST`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 405 `METHOD_NOT_ALLOWED`, 409 `CONFLICT`, 422 `VALIDATION_ERROR`, 429 `TOO_MANY_REQUESTS`, any other 4xx `CLIENT_ERROR`.
+- A domain code set by the throw site (e.g. `INVITE_REVOKED`) still wins. 5xx keeps `SERVER_ERROR`. HTTP status and message are unchanged; no stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. API clients (front-end, CLI, docs) that matched `errorCode === 'SERVER_ERROR'` on a 4xx response must read the new codes above (or the HTTP status).
+3. Tests asserting `errorCode: 'SERVER_ERROR'` on a 4xx response move to the derived code.
+
+---
+
 ## Tests and compose files run MongoDB 8.0 (2026-12-03)
 
 - CI (`CI.yml`, `release.yml`) and `docker-compose.test.yml` run `mongo:8.0` (was `mongo:7`). `docker-compose.yml` is pinned to `mongo:8.0` (was `mongo:latest`). `docker-compose-production.yml` moves from `mongo:3.2` to `mongo:8.0`. The driver (mongoose 9 / mongodb 7.x) already supports 8.0. No code change, no data migration.
