@@ -69,7 +69,7 @@
     "handlebars": "^4.7.10",
     "helmet": "~8.3.0",
     "inquirer": "^14.3.2",
-    "js-yaml": "^5.5.0",
+    "js-yaml": "^5.5.1",
     "jsonwebtoken": "^9.0.3",
     "lodash": "^4.18.1",
     "method-override": "^3.0.0",
