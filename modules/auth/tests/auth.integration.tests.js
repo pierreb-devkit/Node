@@ -5,6 +5,7 @@ import request from 'supertest';
 import path from 'path';
 import _ from 'lodash';
 import { jest } from '@jest/globals';
+import jwt from 'jsonwebtoken';
 import passport from 'passport';
 
 import { bootstrap } from '../../../lib/app.js';
@@ -1494,6 +1495,23 @@ describe('Auth integration tests:', () => {
         console.log(err);
         expect(err).toBeFalsy();
       }
+    });
+
+    test('should date the password reset and keep the session it opens', async () => {
+      const { id, passwordChangedAt } = await UserService.getBrut({ email: credentials[0].email });
+      expect(passwordChangedAt).toBeUndefined();
+      const earlier = jwt.sign({ userId: id, iat: Math.floor(Date.now() / 1000) - 60 }, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
+      const readToken = (cookie) => request(app).get('/api/auth/token').set('Cookie', cookie);
+      await readToken(`TOKEN=${earlier}`).expect(200); // no date yet: nothing changes
+
+      await agent.post('/api/auth/forgot').send({ email: credentials[0].email }).expect(200);
+      const { resetPasswordToken } = await UserService.getBrut({ id });
+      const result = await agent.post('/api/auth/reset').send({ token: resetPasswordToken, newPassword: 'NewP@ss!Word123' }).expect(200);
+
+      expect((await UserService.getBrut({ id })).passwordChangedAt).toBeInstanceOf(Date);
+      expect(result.body.user.passwordChangedAt).toBeUndefined();
+      await readToken(`TOKEN=${earlier}`).expect(401);
+      await readToken(result.headers['set-cookie'][0].split(';')[0]).expect(200);
     });
 
     afterEach(async () => {

@@ -92,6 +92,17 @@ const recordSuccessfulLogin = async (user) => {
 };
 
 /**
+ * @desc Tell whether a session token matches the user's current password date.
+ * `iat` is in whole seconds, so the date is rounded down: the session issued by the
+ * password change itself stays valid. A user without a date accepts every valid token.
+ * @param {Object} user - User document
+ * @param {Object} payload - Verified session token payload
+ * @returns {boolean} false when the token predates the user's `passwordChangedAt`
+ */
+const isSessionCurrent = (user, payload) =>
+  !user.passwordChangedAt || payload.iat >= Math.floor(new Date(user.passwordChangedAt).getTime() / 1000);
+
+/**
  * @desc Function to authenticate user
  * @param {String} email
  * @param {String} password
@@ -177,4 +188,5 @@ export default {
   checkLockout,
   recordFailedAttempt,
   recordSuccessfulLogin,
+  isSessionCurrent,
 };

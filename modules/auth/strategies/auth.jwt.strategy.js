@@ -4,6 +4,7 @@
 import passport from 'passport';
 import { Strategy } from 'passport-jwt';
 
+import AuthService from '../services/auth.service.js';
 import UserService from '../../users/services/users.service.js';
 
 const cookieExtractor = (req) => {
@@ -17,9 +18,9 @@ const cookieExtractor = (req) => {
 async function verifyCallback(jwtPayload, done) {
   try {
     const user = await UserService.getBrut({ id: jwtPayload.userId });
-    if (user) return done(null, user);
+    if (!user || !AuthService.isSessionCurrent(user, jwtPayload)) return done(null, false);
 
-    return done(null, false);
+    return done(null, user);
   } catch (err) {
     return done(err, false);
   }

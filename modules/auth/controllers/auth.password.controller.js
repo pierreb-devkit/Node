@@ -109,6 +109,7 @@ const reset = async (req, res) => {
     const checkedPassword = AuthService.checkPassword(newPassword);
     const edit = {
       password: await AuthService.hashPassword(checkedPassword),
+      passwordChangedAt: new Date(),
       resetPasswordToken: null,
       resetPasswordExpires: null,
     };
@@ -152,7 +153,7 @@ const updatePassword = async (req, res) => {
     if (req.body.newPassword !== req.body.verifyPassword) return responses.error(res, 422, 'Unprocessable Entity', 'Passwords do not match')();
     const checkedPassword = AuthService.checkPassword(req.body.newPassword);
     password = await AuthService.hashPassword(checkedPassword);
-    user = await UserService.update(user, { password }, 'recover');
+    user = await UserService.update(user, { password, passwordChangedAt: new Date() }, 'recover');
     return res
       .status(200)
       .cookie('TOKEN', jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: config.jwt.expiresIn }), tokenCookieOptions)
