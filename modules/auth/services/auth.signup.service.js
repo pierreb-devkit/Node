@@ -185,6 +185,7 @@ const signup = async (req) => {
     'additionalProvidersData',
     'resetPasswordToken',
     'resetPasswordExpires',
+    'passwordChangedAt',
     'emailVerificationToken',
     'emailVerificationExpires',
     'failedLoginAttempts',

@@ -4,6 +4,15 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Users carry the date of their last password change (2026-12-11)
+
+- New optional user field `passwordChangedAt`, set by the server when a password is reset or changed. A session token issued before that date is no longer accepted. A user without the date sees no change, so no migration and nobody is signed out at deploy.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project that verifies the session token itself, outside the `jwt` passport strategy, calls `AuthService.isSessionCurrent(user, payload)` there too.
+
 ## The image route caps the size of the images it decodes (2026-12-11)
 
 - `GET /api/uploads/images/:imageName` answers 422 for a stored image larger than `config.uploads.sharp.limitInputPixels` (width x height, default 25 000 000).

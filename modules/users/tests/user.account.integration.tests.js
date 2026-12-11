@@ -4,8 +4,10 @@
 import request from 'supertest';
 import path from 'path';
 import _ from 'lodash';
+import jwt from 'jsonwebtoken';
 import { jest } from '@jest/globals';
 
+import config from '../../../config/index.js';
 import { bootstrap } from '../../../lib/app.js';
 import mongooseService from '../../../lib/services/mongoose.js';
 
@@ -109,6 +111,22 @@ describe('User integration tests:', () => {
         console.log(err);
         expect(err).toBeFalsy();
       }
+    });
+
+    test('should date the password change and keep the session it opens', async () => {
+      const earlier = jwt.sign({ userId: user.id, iat: Math.floor(Date.now() / 1000) - 60 }, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
+      const readToken = (cookie) => request(app).get('/api/auth/token').set('Cookie', cookie);
+      await readToken(`TOKEN=${earlier}`).expect(200); // no date yet: nothing changes
+
+      const newPassword = 'Waos.azs@^:SA3$&2';
+      const result = await agent
+        .post('/api/users/password')
+        .send({ newPassword, verifyPassword: newPassword, currentPassword: credentials[0].password })
+        .expect(200);
+
+      expect((await UserService.getBrut({ id: user.id })).passwordChangedAt).toBeInstanceOf(Date);
+      await readToken(`TOKEN=${earlier}`).expect(401);
+      await readToken(result.headers['set-cookie'][0].split(';')[0]).expect(200);
     });
 
     test('should not be able to change user own password if wrong verifyPassword is given', async () => {

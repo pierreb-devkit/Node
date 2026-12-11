@@ -181,3 +181,23 @@ describe('Auth service unit tests:', () => {
     });
   });
 });
+
+describe('AuthService.isSessionCurrent:', () => {
+  const passwordChangedAt = new Date('2026-01-01T00:00:10.900Z');
+  const second = Math.floor(passwordChangedAt.getTime() / 1000);
+
+  test('should accept any session when the user has no password date', () => {
+    expect(AuthService.isSessionCurrent({}, { iat: 1 })).toBe(true);
+    expect(AuthService.isSessionCurrent({ passwordChangedAt: null }, {})).toBe(true);
+  });
+
+  test('should accept a session issued in the same second or later', () => {
+    expect(AuthService.isSessionCurrent({ passwordChangedAt }, { iat: second })).toBe(true);
+    expect(AuthService.isSessionCurrent({ passwordChangedAt }, { iat: second + 1 })).toBe(true);
+  });
+
+  test('should refuse an earlier session, or one without an issue date', () => {
+    expect(AuthService.isSessionCurrent({ passwordChangedAt }, { iat: second - 1 })).toBe(false);
+    expect(AuthService.isSessionCurrent({ passwordChangedAt }, {})).toBe(false);
+  });
+});

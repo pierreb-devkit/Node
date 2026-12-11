@@ -36,6 +36,9 @@ const UserMongoose = new Schema(
     password: String,
     resetPasswordToken: String,
     resetPasswordExpires: Date,
+    // Set server-side when the password is reset or changed. No date = every valid
+    // session is accepted (see AuthService.isSessionCurrent).
+    passwordChangedAt: Date,
     /* Email verification */
     emailVerified: {
       type: Boolean,
