@@ -23,6 +23,11 @@ const SAFE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 
 const SAFE_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp']);
 
 /**
+ * Pixel cap of the image route when the config sets none (see `uploads.sharp.limitInputPixels`).
+ */
+const DEFAULT_LIMIT_INPUT_PIXELS = 25 * 1000 * 1000;
+
+/**
  * Normalize a raw Content-Type value for safe allowlist comparison.
  * MIME types are case-insensitive and may include parameters (e.g. `image/jpeg; charset=binary`).
  * Strip any `;` parameter segment, lowercase, and trim before checking the allowlist.
@@ -114,19 +119,22 @@ const getSharp = async (req, res) => {
     res.set('Content-Type', contentType);
     const buildTransform = () => {
       let transform;
-      const sharpOptions = { limitInputPixels: config.uploads.sharp?.limitInputPixels };
+      // Always a positive number: a missing key or an env override (a string) keeps the cap on.
+      const sharpOptions = { limitInputPixels: Number(config.uploads.sharp?.limitInputPixels) || DEFAULT_LIMIT_INPUT_PIXELS };
+      // Sizes only shrink: enlarging would produce an output the input cap does not bound.
+      const size = { width: req.sharpSize, withoutEnlargement: true };
       switch (req.sharpOption) {
         case 'blur':
-          transform = sharp(sharpOptions).resize(req.sharpSize).blur(config.uploads.sharp.blur);
+          transform = sharp(sharpOptions).resize(size).blur(config.uploads.sharp.blur);
           break;
         case 'bw':
-          transform = sharp(sharpOptions).resize(req.sharpSize).grayscale();
+          transform = sharp(sharpOptions).resize(size).grayscale();
           break;
         case 'blur&bw':
-          transform = sharp(sharpOptions).resize(req.sharpSize).grayscale().blur(config.uploads.sharp.blur);
+          transform = sharp(sharpOptions).resize(size).grayscale().blur(config.uploads.sharp.blur);
           break;
         default:
-          transform = sharp(sharpOptions).resize(req.sharpSize);
+          transform = sharp(sharpOptions).resize(size);
       }
       transform.on('error', onTransformError);
       return transform;

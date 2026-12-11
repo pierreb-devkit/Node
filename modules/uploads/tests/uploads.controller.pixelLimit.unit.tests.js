@@ -96,6 +96,29 @@ describe('Uploads getSharp pixel cap unit tests:', () => {
     expect(res.status).toHaveBeenCalledWith(422);
   });
 
+  test.each([null, 'blur', 'bw', 'blur&bw'])('never enlarges an image (operation: %s)', async (option) => {
+    const thin = await sharp({ create: { width: 2, height: 1000, channels: 3, background: 'red' } }).png().toBuffer();
+    const { res } = await serve(thin, option, 64);
+
+    const { width, height } = await sharp(res.body()).metadata();
+    expect({ width, height }).toEqual({ width: 2, height: 1000 });
+  });
+
+  test.each([
+    ['missing', undefined, 200],
+    ['a string', '10000', 422],
+  ])('works when the configured cap is %s', async (_name, value, status) => {
+    const { default: config } = await import('../../../config/index.js');
+    config.uploads.sharp.limitInputPixels = value;
+    try {
+      const { res } = await serve(large);
+      if (status === 422) expect(res.status).toHaveBeenCalledWith(422);
+      else expect(res.status).not.toHaveBeenCalled();
+    } finally {
+      config.uploads.sharp.limitInputPixels = 10000;
+    }
+  });
+
   test('ships a default cap in the module config', async () => {
     const { default: moduleConfig } = await import('../config/uploads.development.config.js');
 

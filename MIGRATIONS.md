@@ -6,12 +6,14 @@ Breaking changes and upgrade notes for downstream projects.
 
 ## The image route caps the size of the images it decodes (2026-12-11)
 
-- `GET /api/uploads/images/:imageName` answers 422 for a stored image larger than `config.uploads.sharp.limitInputPixels` (width x height, default 25 000 000). No stored shape change, no migration.
+- `GET /api/uploads/images/:imageName` answers 422 for a stored image larger than `config.uploads.sharp.limitInputPixels` (width x height, default 25 000 000).
+- The same route no longer enlarges an image: a requested size larger than the stored image returns it at its own width. No stored shape change, no migration.
 
 ### Action for downstream
 
 1. Run `/update-stack` to pull the change.
 2. A project that stores larger images on purpose sets `uploads.sharp.limitInputPixels` in its own config.
+3. A page that relied on the route to enlarge small images sizes them in CSS.
 
 ---
 
