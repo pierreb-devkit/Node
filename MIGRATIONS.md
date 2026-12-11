@@ -4,6 +4,17 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## The image route caps the size of the images it decodes (2026-12-11)
+
+- `GET /api/uploads/images/:imageName` answers 422 for a stored image larger than `config.uploads.sharp.limitInputPixels` (width x height, default 25 000 000). No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project that stores larger images on purpose sets `uploads.sharp.limitInputPixels` in its own config.
+
+---
+
 ## Failed sign-in throws code UNAUTHORIZED instead of SERVICE_ERROR (2026-12-03)
 
 - `modules/auth/services/auth.service.js` `authenticate()`: an unknown email and a wrong password now both throw `AppError` with `code: 'UNAUTHORIZED'` (was `SERVICE_ERROR`). Message, status 401 and the timing-equalising dummy compare are unchanged.

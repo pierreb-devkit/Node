@@ -92,26 +92,43 @@ const getSharp = async (req, res) => {
       }
     };
     stream.on('error', onStreamError('source stream'));
+    /**
+     * Handle a sharp failure: pipe() leaves the source open when its destination
+     * fails, so stop reading it. An image over the pixel cap is a client-content
+     * problem (422), not a server failure.
+     * @param {Error} err - Error emitted by the sharp transform.
+     * @returns {void}
+     */
+    const onTransformError = (err) => {
+      stream.destroy?.();
+      if (!res.headersSent && err?.message?.includes('exceeds pixel limit')) {
+        res.set('Content-Type', 'application/json');
+        responses.error(res, 422, 'Unprocessable Entity', 'Image dimensions are too large')();
+        return;
+      }
+      onStreamError('sharp transform')(err);
+    };
     const raw = req.upload.contentType || req.upload.metadata?.contentType || 'application/octet-stream';
     const norm = normalizeMime(raw);
     const contentType = SAFE_IMAGE_MIME.has(norm) ? norm : 'image/jpeg';
     res.set('Content-Type', contentType);
     const buildTransform = () => {
       let transform;
+      const sharpOptions = { limitInputPixels: config.uploads.sharp?.limitInputPixels };
       switch (req.sharpOption) {
         case 'blur':
-          transform = sharp().resize(req.sharpSize).blur(config.uploads.sharp.blur);
+          transform = sharp(sharpOptions).resize(req.sharpSize).blur(config.uploads.sharp.blur);
           break;
         case 'bw':
-          transform = sharp().resize(req.sharpSize).grayscale();
+          transform = sharp(sharpOptions).resize(req.sharpSize).grayscale();
           break;
         case 'blur&bw':
-          transform = sharp().resize(req.sharpSize).grayscale().blur(config.uploads.sharp.blur);
+          transform = sharp(sharpOptions).resize(req.sharpSize).grayscale().blur(config.uploads.sharp.blur);
           break;
         default:
-          transform = sharp().resize(req.sharpSize);
+          transform = sharp(sharpOptions).resize(req.sharpSize);
       }
-      transform.on('error', onStreamError('sharp transform'));
+      transform.on('error', onTransformError);
       return transform;
     };
     stream.pipe(buildTransform()).pipe(res);

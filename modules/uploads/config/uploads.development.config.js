@@ -3,6 +3,9 @@ const config = {
     sharp: {
       // default sharp settings for all uploads
       blur: 8,
+      // Largest image (width x height) the image route decodes; above it the route
+      // answers 422. Decoding cost follows the pixel count, not the file size.
+      limitInputPixels: 25 * 1000 * 1000,
     },
     // Each kind may set `guestRead: true` to let anyone holding an image link read it
     // through /api/uploads/images (no login). Absent = false: only the owner, or a
