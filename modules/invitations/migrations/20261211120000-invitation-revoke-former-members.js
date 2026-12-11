@@ -9,8 +9,8 @@ import mongoose from 'mongoose';
  *
  * An accepted organization invite resolves as a signup join. Removing a member now revokes
  * it (invitations.init.js); this does the same for members who left before that change.
- * Only VERIFIED users are concerned: an unverified user with no membership may still be
- * waiting for their first email verification, which is when the join happens.
+ * One case is kept: an unverified user still on the invited address may be waiting for
+ * their first email verification, which is when the join happens.
  *
  * Raw collection driver (house migration style — independent of model registration).
  * Idempotent: a revoked row no longer matches.
@@ -21,15 +21,16 @@ export async function up() {
   const invitations = db.collection('invitations');
   const cursor = invitations.find(
     { status: 'accepted', organizationId: { $ne: null }, acceptedUserId: { $ne: null } },
-    { projection: { organizationId: 1, acceptedUserId: 1 } },
+    { projection: { email: 1, organizationId: 1, acceptedUserId: 1 } },
   );
 
   let revoked = 0;
-  for await (const { _id, organizationId, acceptedUserId } of cursor) {
-    const membership = await db.collection('memberships').findOne({ organizationId, userId: acceptedUserId }, { projection: { _id: 1 } });
+  for await (const { _id, email, organizationId, acceptedUserId } of cursor) {
+    const membership = await db.collection('memberships').findOne({ organizationId, userId: acceptedUserId, status: 'active' }, { projection: { _id: 1 } });
     if (membership) continue;
-    const user = await db.collection('users').findOne({ _id: acceptedUserId, emailVerified: true }, { projection: { _id: 1 } });
+    const user = await db.collection('users').findOne({ _id: acceptedUserId }, { projection: { email: 1, emailVerified: 1 } });
     if (!user) continue;
+    if (!user.emailVerified && user.email?.toLowerCase() === email) continue; // first verification still to come
     const result = await invitations.updateOne({ _id, status: 'accepted' }, { $set: { status: 'revoked', revokedAt: new Date() } });
     revoked += result.modifiedCount;
   }
