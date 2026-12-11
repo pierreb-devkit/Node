@@ -13,7 +13,7 @@ import { up, down } from '../migrations/20261211120000-invitation-revoke-former-
  * Migration `20261211120000-invitation-revoke-former-members`.
  *
  * An accepted organization invitation of a user with no active membership in that
- * organization is revoked, unless they still wait for their first email verification. Verified through the RAW collection driver.
+ * organization is revoked, whatever the state of their account. Verified through the RAW collection driver.
  */
 describe('Migration invitation-revoke-former-members:', () => {
   let db;
@@ -21,10 +21,9 @@ describe('Migration invitation-revoke-former-members:', () => {
   const orgId = id();
   const former = id();
   const member = id();
-  const unverified = id();
-  const moved = id();
+  const newcomer = id();
   const requester = id();
-  const rows = { former: id(), member: id(), unverified: id(), moved: id(), requester: id(), platform: id(), pending: id() };
+  const rows = { former: id(), member: id(), newcomer: id(), requester: id(), platform: id(), pending: id() };
   const membershipId = id();
   const requestId = id();
 
@@ -48,13 +47,6 @@ describe('Migration invitation-revoke-former-members:', () => {
   beforeAll(async () => {
     await bootstrap();
     ({ db } = mongoose.connection);
-    await db.collection('users').insertMany([
-      { _id: former, email: `former-${former}@example.com`, emailVerified: true },
-      { _id: member, email: `member-${member}@example.com`, emailVerified: true },
-      { _id: unverified, email: 'unverified-fmig@example.com', emailVerified: false },
-      { _id: moved, email: `moved-${moved}@example.com`, emailVerified: false },
-      { _id: requester, email: `requester-${requester}@example.com`, emailVerified: true },
-    ]);
     await db.collection('memberships').insertMany([
       { _id: membershipId, organizationId: orgId, userId: member, status: 'active', role: 'member' },
       { _id: requestId, organizationId: orgId, userId: requester, status: 'pending', source: 'join_request', role: 'member' },
@@ -62,8 +54,7 @@ describe('Migration invitation-revoke-former-members:', () => {
     await db.collection('invitations').insertMany([
       invitation('former', { acceptedUserId: former }),
       invitation('member', { acceptedUserId: member }),
-      invitation('unverified', { acceptedUserId: unverified }),
-      invitation('moved', { acceptedUserId: moved }),
+      invitation('newcomer', { acceptedUserId: newcomer }),
       invitation('requester', { acceptedUserId: requester }),
       invitation('platform', { acceptedUserId: former, organizationId: null }),
       invitation('pending', { acceptedUserId: null, status: 'pending' }),
@@ -75,22 +66,21 @@ describe('Migration invitation-revoke-former-members:', () => {
     try {
       await db.collection('invitations').deleteMany({ _id: { $in: Object.values(rows) } });
       await db.collection('memberships').deleteMany({ _id: { $in: [membershipId, requestId] } });
-      await db.collection('users').deleteMany({ _id: { $in: [former, member, unverified, moved, requester] } });
     } catch (_) { /* cleanup */ }
     await mongooseService.disconnect();
   });
 
-  test('revokes the invitation of a verified user who is no longer a member', async () => {
+  test('revokes the invitation of someone who is no longer a member', async () => {
     const doc = await db.collection('invitations').findOne({ _id: rows.former });
     expect(doc.status).toBe('revoked');
     expect(doc.revokedAt).toBeInstanceOf(Date);
   });
 
-  test.each(['moved', 'requester'])('revokes the %s invitation (no active membership)', async (key) => {
+  test.each(['newcomer', 'requester'])('revokes the %s invitation (no active membership)', async (key) => {
     expect(await status(key)).toBe('revoked');
   });
 
-  test.each(['member', 'unverified', 'platform'])('keeps the accepted %s invitation', async (key) => {
+  test.each(['member', 'platform'])('keeps the accepted %s invitation', async (key) => {
     expect(await status(key)).toBe('accepted');
   });
 

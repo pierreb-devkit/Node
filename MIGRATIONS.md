@@ -8,7 +8,7 @@ Breaking changes and upgrade notes for downstream projects.
 
 - Removing a member, or a member leaving, now revokes the organization invitation that member joined through. An invitation joins once; coming back takes a new add.
 - New organizations seam: `onBeforeMemberRemoved(fn)` in `modules/organizations/lib/organizations.removal.registry.js`, run by `MembershipService.remove` and `leave`. A handler that throws keeps the member.
-- Migration `20261211120000-invitation-revoke-former-members` does the same for members who left before this change: accepted organization invitations of a user with no active membership in that organization become `revoked`, except for an unverified user still on the invited address (their first verification, and join, are still to come). No stored shape change.
+- Migration `20261211120000-invitation-revoke-former-members` does the same for members who left before this change: accepted organization invitations of a user with no active membership in that organization become `revoked`. An invitee who signed up but has not verified their email when it runs gets a personal workspace instead; an owner adds them. No stored shape change.
 
 ### Action for downstream
 

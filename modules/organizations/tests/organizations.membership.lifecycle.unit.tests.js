@@ -176,6 +176,16 @@ describe('Membership owner_add lifecycle unit tests:', () => {
       expect(mockRemove).toHaveBeenCalledTimes(1);
     });
 
+    test('remove: cancelling a pending add runs no handler', async () => {
+      const handler = jest.fn();
+      onBeforeMemberRemoved(handler);
+
+      await MembershipService.remove({ ...member, status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD });
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(mockRemove).toHaveBeenCalledTimes(1);
+    });
+
     test.each(actions)('%s: a failing handler keeps the member', async (_name, act) => {
       onBeforeMemberRemoved(async () => { throw new Error('boom'); });
 

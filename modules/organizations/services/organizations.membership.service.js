@@ -178,7 +178,10 @@ const remove = async (membership) => {
   }
   const userId = membership.userId._id || membership.userId;
   const removedOrgId = membership.organizationId._id || membership.organizationId;
-  await runBeforeMemberRemovedHandlers({ organizationId: String(removedOrgId), userId: String(userId) });
+  // Cancelling a PENDING row removes no member.
+  if (membership.status === MEMBERSHIP_STATUSES.ACTIVE) {
+    await runBeforeMemberRemovedHandlers({ organizationId: String(removedOrgId), userId: String(userId) });
+  }
   await MembershipRepository.remove(membership);
 
   // Clear currentOrganization if it pointed to the org the user was removed from
