@@ -8,6 +8,8 @@ import {
   runBeforeOrganizationRemovedGuards,
   onOrganizationRemoved,
   runOrganizationRemovedHandlers,
+  onBeforeMemberRemoved,
+  runBeforeMemberRemovedHandlers,
   _reset,
 } from '../lib/organizations.removal.registry.js';
 
@@ -137,6 +139,37 @@ describe('organizations.removal.registry', () => {
       await runBeforeOrganizationRemovedGuards({ organizationId: 'org-1' });
 
       expect(guard).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('member removal', () => {
+    test('runs each handler once with the payload, in order', async () => {
+      const calls = [];
+      const first = jest.fn(async () => { calls.push('first'); });
+      const second = jest.fn(async () => { calls.push('second'); });
+      onBeforeMemberRemoved(first);
+      onBeforeMemberRemoved(second);
+      onBeforeMemberRemoved(first);
+
+      const payload = { organizationId: 'org-1', userId: 'user-1' };
+      await runBeforeMemberRemovedHandlers(payload);
+
+      expect(calls).toEqual(['first', 'second']);
+      expect(first).toHaveBeenCalledWith(payload);
+    });
+
+    test('a failing handler stops the run and its error propagates', async () => {
+      const later = jest.fn();
+      onBeforeMemberRemoved(async () => { throw new Error('boom'); });
+      onBeforeMemberRemoved(later);
+
+      await expect(runBeforeMemberRemovedHandlers({ organizationId: 'org-1', userId: 'user-1' })).rejects.toThrow('boom');
+      expect(later).not.toHaveBeenCalled();
+    });
+
+    test('does nothing when no handler is registered, and refuses a non-function', async () => {
+      await expect(runBeforeMemberRemovedHandlers({})).resolves.toBeUndefined();
+      expect(() => onBeforeMemberRemoved('nope')).toThrow(TypeError);
     });
   });
 });

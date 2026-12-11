@@ -10,6 +10,7 @@ import isGlobalAdmin from '../../../lib/helpers/isGlobalAdmin.js';
 import MembershipRepository from '../repositories/organizations.membership.repository.js';
 import OrganizationRepository from '../repositories/organizations.repository.js';
 import UserService from '../../users/services/users.service.js';
+import { runBeforeMemberRemovedHandlers } from '../lib/organizations.removal.registry.js';
 import { MEMBERSHIP_STATUSES, MEMBERSHIP_ROLES, PENDING_SOURCES } from '../lib/organizations.constants.js';
 
 /**
@@ -177,6 +178,10 @@ const remove = async (membership) => {
   }
   const userId = membership.userId._id || membership.userId;
   const removedOrgId = membership.organizationId._id || membership.organizationId;
+  // Cancelling a PENDING row removes no member.
+  if (membership.status === MEMBERSHIP_STATUSES.ACTIVE) {
+    await runBeforeMemberRemovedHandlers({ organizationId: String(removedOrgId), userId: String(userId) });
+  }
   await MembershipRepository.remove(membership);
 
   // Clear currentOrganization if it pointed to the org the user was removed from
@@ -547,6 +552,7 @@ const leave = async (userId, organizationId) => {
   if (membership.role === MEMBERSHIP_ROLES.OWNER) {
     await validateLastOwnerProtection(organizationId);
   }
+  await runBeforeMemberRemovedHandlers({ organizationId: String(organizationId), userId: String(userId) });
   await MembershipRepository.remove(membership);
 
   const userDoc = await UserService.getBrut({ id: String(userId) });

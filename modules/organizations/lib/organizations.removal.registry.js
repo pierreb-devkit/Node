@@ -22,6 +22,7 @@
 
 const guards = new Set();
 const handlers = new Set();
+const memberHandlers = new Set();
 
 /**
  * @function onBeforeOrganizationRemoved
@@ -87,6 +88,33 @@ export const runOrganizationRemovedHandlers = async (payload) => {
 };
 
 /**
+ * @function onBeforeMemberRemoved
+ * @description Register a handler run before a member's row is deleted (removed by an
+ *   owner/admin, or leaving by themselves). Use it to drop whatever would let that person
+ *   back in without being added again. De-duped like the other handlers.
+ * @param {Function} fn - async (payload) => void; payload is { organizationId, userId }.
+ * @returns {void}
+ */
+export const onBeforeMemberRemoved = (fn) => {
+  if (typeof fn !== 'function') throw new TypeError('onBeforeMemberRemoved: fn must be a function');
+  memberHandlers.add(fn);
+};
+
+/**
+ * @function runBeforeMemberRemovedHandlers
+ * @description Run every member-removal handler sequentially. A failure propagates and the
+ *   member is kept, so a removal never reports success with its cleanup missing.
+ * @param {Object} payload - { organizationId, userId }, both as strings.
+ * @returns {Promise<void>}
+ * @throws {Error} The first handler error — the member must not be removed.
+ */
+export const runBeforeMemberRemovedHandlers = async (payload) => {
+  for (const fn of memberHandlers) {
+    await fn(payload); // sequential, fail-fast: the caller can retry the whole removal
+  }
+};
+
+/**
  * @function _reset
  * @description Test helper — clears all registered guards and handlers.
  * @returns {void}
@@ -94,6 +122,7 @@ export const runOrganizationRemovedHandlers = async (payload) => {
 export const _reset = () => {
   guards.clear();
   handlers.clear();
+  memberHandlers.clear();
 };
 
-export default { onBeforeOrganizationRemoved, runBeforeOrganizationRemovedGuards, onOrganizationRemoved, runOrganizationRemovedHandlers, _reset };
+export default { onBeforeOrganizationRemoved, runBeforeOrganizationRemovedGuards, onOrganizationRemoved, runOrganizationRemovedHandlers, onBeforeMemberRemoved, runBeforeMemberRemovedHandlers, _reset };
