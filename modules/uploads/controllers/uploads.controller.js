@@ -23,6 +23,11 @@ const SAFE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 
 const SAFE_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp']);
 
 /**
+ * Pixel cap of the image route when the config sets none (see `uploads.sharp.limitInputPixels`).
+ */
+const DEFAULT_LIMIT_INPUT_PIXELS = 25 * 1000 * 1000;
+
+/**
  * Normalize a raw Content-Type value for safe allowlist comparison.
  * MIME types are case-insensitive and may include parameters (e.g. `image/jpeg; charset=binary`).
  * Strip any `;` parameter segment, lowercase, and trim before checking the allowlist.
@@ -92,26 +97,46 @@ const getSharp = async (req, res) => {
       }
     };
     stream.on('error', onStreamError('source stream'));
+    /**
+     * Handle a sharp failure: pipe() leaves the source open when its destination
+     * fails, so stop reading it. An image over the pixel cap is a client-content
+     * problem (422), not a server failure.
+     * @param {Error} err - Error emitted by the sharp transform.
+     * @returns {void}
+     */
+    const onTransformError = (err) => {
+      stream.destroy?.();
+      if (!res.headersSent && err?.message?.includes('exceeds pixel limit')) {
+        res.set('Content-Type', 'application/json');
+        responses.error(res, 422, 'Unprocessable Entity', 'Image dimensions are too large')();
+        return;
+      }
+      onStreamError('sharp transform')(err);
+    };
     const raw = req.upload.contentType || req.upload.metadata?.contentType || 'application/octet-stream';
     const norm = normalizeMime(raw);
     const contentType = SAFE_IMAGE_MIME.has(norm) ? norm : 'image/jpeg';
     res.set('Content-Type', contentType);
     const buildTransform = () => {
       let transform;
+      // Always a positive number: a missing key or an env override (a string) keeps the cap on.
+      const sharpOptions = { limitInputPixels: Number(config.uploads.sharp?.limitInputPixels) || DEFAULT_LIMIT_INPUT_PIXELS };
+      // Sizes only shrink: enlarging would produce an output the input cap does not bound.
+      const size = { width: req.sharpSize, withoutEnlargement: true };
       switch (req.sharpOption) {
         case 'blur':
-          transform = sharp().resize(req.sharpSize).blur(config.uploads.sharp.blur);
+          transform = sharp(sharpOptions).resize(size).blur(config.uploads.sharp.blur);
           break;
         case 'bw':
-          transform = sharp().resize(req.sharpSize).grayscale();
+          transform = sharp(sharpOptions).resize(size).grayscale();
           break;
         case 'blur&bw':
-          transform = sharp().resize(req.sharpSize).grayscale().blur(config.uploads.sharp.blur);
+          transform = sharp(sharpOptions).resize(size).grayscale().blur(config.uploads.sharp.blur);
           break;
         default:
-          transform = sharp().resize(req.sharpSize);
+          transform = sharp(sharpOptions).resize(size);
       }
-      transform.on('error', onStreamError('sharp transform'));
+      transform.on('error', onTransformError);
       return transform;
     };
     stream.pipe(buildTransform()).pipe(res);
