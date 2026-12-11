@@ -456,6 +456,15 @@ const listForOrganization = (organizationId) =>
 const revokeForOrganization = (organizationId) => InvitationRepository.revokeByOrganization(organizationId);
 
 /**
+ * @desc Revoke the invitation a member joined an organization through (member-removal hook):
+ * once out, the person returns only by being added again.
+ * @param {String} organizationId
+ * @param {String} userId - the member being removed
+ * @returns {Promise<Object|null>} bulk update result, or null for an invalid id
+ */
+const revokeForMember = (organizationId, userId) => InvitationRepository.revokeAcceptedForMember(organizationId, userId);
+
+/**
  * @desc Public verify (`GET /api/invitations/verify/:token`): whether the token is a
  * valid invite, its pinned email, and — for an organization invite — the org's NAME only
  * (`organization: { name }`, else null). A removed org reads as null.
@@ -571,6 +580,7 @@ export default {
   list,
   listForOrganization,
   revokeForOrganization,
+  revokeForMember,
   verify,
   get,
   revoke,

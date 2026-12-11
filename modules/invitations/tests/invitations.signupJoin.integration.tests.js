@@ -273,6 +273,80 @@ describe('Invitations signup join:', () => {
       expect(after.some((m) => String(m.organizationId?._id || m.organizationId) === String(orgId))).toBe(false);
     });
 
+    describe('a former member', () => {
+      /**
+       * @desc Sign up through an org invite, verify, and sign in
+       * @param {string} key - fixture key
+       * @param {string} role - invited role
+       * @returns {Promise<{agent: Object, inv: Object, userId: string, membershipId: string}>} joined member context
+       */
+      const joinAs = async (key, role) => {
+        const inv = await invite(key, role);
+        expect((await signup(key, inv.token)).status).toBe(200);
+        const { emailVerificationToken } = await UserService.getBrut({ email: email(key) });
+        await request(app).post(`/api/auth/verify-email/${emailVerificationToken}`).expect(200);
+        const user = await expectJoined(key, role);
+        const [membership] = await MembershipRepository.list({ userId: user._id });
+        const agent = request.agent(app);
+        await agent.post('/api/auth/signin').send({ email: email(key), password }).expect(200);
+        return { agent, inv, userId: String(user._id), membershipId: String(membership._id) };
+      };
+
+      /**
+       * @desc Change the account email and verify the new address
+       * @param {Object} member - context from joinAs
+       * @param {string} key - fixture key of the new address
+       * @returns {Promise<void>}
+       */
+      const changeEmail = async ({ agent, userId }, key) => {
+        await agent.put('/api/users').send({ email: email(key) }).expect(200);
+        const { emailVerified, emailVerificationToken } = await UserService.getBrut({ id: userId });
+        expect(emailVerified).toBe(false);
+        await request(app).post(`/api/auth/verify-email/${emailVerificationToken}`).expect(200);
+      };
+
+      /**
+       * @desc Assert the user is not a member of the invited org (and track their own workspace)
+       * @param {string} userId - the former member
+       * @returns {Promise<void>}
+       */
+      const expectOut = async (userId) => {
+        const ids = (await MembershipRepository.list({ userId })).map((m) => String(m.organizationId?._id || m.organizationId));
+        expect(ids).not.toContain(String(orgId));
+        createdOrgIds.push(...ids);
+      };
+
+      test('removed by the owner → stays out after an email change, also back to the first address', async () => {
+        const member = await joinAs('former', 'member');
+        await ownerAgent.delete(`/api/organizations/${orgId}/members/${member.membershipId}`).expect(200);
+        expect((await Invitation.findById(member.inv._id)).status).toBe('revoked');
+
+        await changeEmail(member, 'former-new');
+        await expectOut(member.userId);
+        await changeEmail(member, 'former');
+        await expectOut(member.userId);
+      });
+
+      test('left by themselves after a role change → stays out after an email change', async () => {
+        const member = await joinAs('leaver', 'owner');
+        await ownerAgent.put(`/api/organizations/${orgId}/members/${member.membershipId}`).send({ role: 'member' }).expect(200);
+        await member.agent.post(`/api/organizations/${orgId}/leave`).expect(200);
+        expect((await Invitation.findById(member.inv._id)).status).toBe('revoked');
+
+        await changeEmail(member, 'leaver-new');
+        userKeys.add('leaver-new');
+        await expectOut(member.userId);
+      });
+
+      test('a removal leaves the invitations of the other members alone', async () => {
+        const stays = await joinAs('stays', 'member');
+        const goes = await joinAs('goes', 'member');
+        await ownerAgent.delete(`/api/organizations/${orgId}/members/${goes.membershipId}`).expect(200);
+        expect((await Invitation.findById(stays.inv._id)).status).toBe('accepted');
+        expect((await Invitation.findById(goes.inv._id)).status).toBe('revoked');
+      });
+    });
+
     test('invite revoked while the signup runs (finalize lands nothing) → signup fails, no account, no membership', async () => {
       config.organizations.emailVerification = { mode: 'off' };
       const inv = await invite('revoking');

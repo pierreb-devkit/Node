@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## A removed member's invitation no longer joins the organization (2026-12-11)
+
+- Removing a member, or a member leaving, now revokes the organization invitation that member joined through. An invitation joins once; coming back takes a new add.
+- New organizations seam: `onBeforeMemberRemoved(fn)` in `modules/organizations/lib/organizations.removal.registry.js`, run by `MembershipService.remove` and `leave`. A handler that throws keeps the member.
+- Migration `20261211120000-invitation-revoke-former-members` does the same for members who left before this change: accepted organization invitations of a verified user with no membership row in that organization become `revoked`. No stored shape change.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change; the migration runs with the deploy.
+2. A test that mocks `organizations.removal.registry.js` and loads the invitations init or the membership service must add `onBeforeMemberRemoved` / `runBeforeMemberRemovedHandlers` to its mock.
+
+---
+
 ## Failed sign-in throws code UNAUTHORIZED instead of SERVICE_ERROR (2026-12-03)
 
 - `modules/auth/services/auth.service.js` `authenticate()`: an unknown email and a wrong password now both throw `AppError` with `code: 'UNAUTHORIZED'` (was `SERVICE_ERROR`). Message, status 401 and the timing-equalising dummy compare are unchanged.

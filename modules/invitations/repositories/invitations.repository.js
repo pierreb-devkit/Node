@@ -237,4 +237,21 @@ const revokeByOrganization = (organizationId) =>
     ).exec()
     : null);
 
-export default { create, findByToken, findByEmail, countByInvitedBy, claim, finalize, release, releaseStaleClaims, list, findAccepted, findByAcceptedUserId, findOrganizationJoin, get, revoke, revokeByOrganization };
+/**
+ * @desc Revoke the ACCEPTED organization invitation a member joined through, so it no longer
+ * resolves as a signup join (findOrganizationJoin) once that member is out. Unlike revoke(),
+ * it targets accepted rows on purpose: an organization invite earns no referral reward, so
+ * leaving the accepted set loses no attribution. An invalid id is a no-op.
+ * @param {String} organizationId
+ * @param {String} userId - the member being removed
+ * @returns {Promise<Object>|null} bulk update result, or null for an invalid id
+ */
+const revokeAcceptedForMember = (organizationId, userId) =>
+  (mongoose.Types.ObjectId.isValid(organizationId) && mongoose.Types.ObjectId.isValid(userId)
+    ? Invitation.updateMany(
+      { organizationId, acceptedUserId: userId, status: 'accepted' },
+      { $set: { status: 'revoked', revokedAt: new Date() } },
+    ).exec()
+    : null);
+
+export default { create, findByToken, findByEmail, countByInvitedBy, claim, finalize, release, releaseStaleClaims, list, findAccepted, findByAcceptedUserId, findOrganizationJoin, get, revoke, revokeByOrganization, revokeAcceptedForMember };
