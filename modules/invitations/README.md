@@ -41,6 +41,8 @@ org name, brand) links to `/signup?inviteToken=…`.
   in a user's own Referrals list (`GET /api/invitations` for a non-admin = `organizationId: null`).
 - `invitation.accepted` carries `organizationId` + `role` (`null` for a platform invite).
 - Org removal revokes the org's pending invites (`onOrganizationRemoved`, `invitations.init.js`).
+- A member who is removed or leaves has their accepted invite revoked (`onBeforeMemberRemoved`,
+  `invitations.init.js`): an invite joins once, coming back takes a new add.
 
 Signup join: a person signing up through an org invite JOINS that organization as an ACTIVE
 member with the invited role (`addedBy` = the inviter): no personal workspace, no signup grant,

@@ -56,6 +56,10 @@ Registered by the stack today:
 
 The stack does not call the payment provider on removal. A live paid subscription is never left charging: the billing guard below refuses the removal until the subscription is cancelled.
 
+## Member removal hook
+
+`onBeforeMemberRemoved(fn)` (same registry file, registered the same way) runs when an owner/admin removes a member or a member leaves, just before the membership row is deleted. Payload: `{ organizationId, userId }` (strings). A handler that throws keeps the member, so the removal can be retried whole. Registered today: `invitations` revokes the invitation the member joined through.
+
 ## Organization removal — the guard hook
 
 A module can refuse a removal with `onBeforeOrganizationRemoved(fn)`, registered the same way in its own `*.init.js`. Guards run **before anything is deleted**, one after the other.

@@ -15,7 +15,8 @@ const Schema = mongoose.Schema;
  * Lifecycle (status):
  *   - `pending`  — issued, not yet consumed (the only state that opens the gate).
  *   - `accepted` — a signup finalized against it (acceptedAt/acceptedUserId set).
- *   - `revoked`  — soft-deleted by an admin (revokedAt set); never re-opens the gate.
+ *   - `revoked`  — soft-deleted by an admin, or an organization invite whose member was
+ *     removed or left (revokedAt set); never re-opens the gate.
  *
  * Two-phase claim (E2): `consumingAt` is set when a signup atomically CLAIMS the
  * invite (before the user is created) and cleared on release if that signup fails.

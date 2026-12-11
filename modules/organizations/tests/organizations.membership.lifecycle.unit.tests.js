@@ -1,7 +1,7 @@
 /**
  * Module dependencies.
  */
-import { jest, describe, test, expect, beforeEach } from '@jest/globals';
+import { jest, describe, test, expect, beforeEach, afterEach } from '@jest/globals';
 
 import { MEMBERSHIP_STATUSES, MEMBERSHIP_ROLES, PENDING_SOURCES } from '../lib/organizations.constants.js';
 
@@ -66,6 +66,7 @@ jest.unstable_mockModule('../../../lib/services/logger.js', () => ({
   default: { warn: jest.fn(), error: jest.fn(), info: jest.fn() },
 }));
 
+const { onBeforeMemberRemoved, _reset: resetRemovalRegistry } = await import('../lib/organizations.removal.registry.js');
 const { default: MembershipService } = await import('../services/organizations.membership.service.js');
 
 const ORG = 'org1';
@@ -148,6 +149,47 @@ describe('Membership owner_add lifecycle unit tests:', () => {
       const result = await MembershipService.declineMembership('m1', USER);
 
       expect(result).toBeNull();
+      expect(mockRemove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('remove() / leave() — member removal handlers run first', () => {
+    const member = { _id: 'm3', userId: { _id: USER }, organizationId: { _id: ORG }, role: MEMBERSHIP_ROLES.MEMBER, status: MEMBERSHIP_STATUSES.ACTIVE };
+    const actions = [
+      ['remove', () => MembershipService.remove(member)],
+      ['leave', () => MembershipService.leave(USER, ORG)],
+    ];
+
+    beforeEach(() => {
+      mockFindOne.mockResolvedValue(member);
+      mockList.mockResolvedValue([]);
+    });
+    afterEach(() => resetRemovalRegistry());
+
+    test.each(actions)('%s: the handler gets plain ids, before the row is deleted', async (_name, act) => {
+      const handler = jest.fn(async () => expect(mockRemove).not.toHaveBeenCalled());
+      onBeforeMemberRemoved(handler);
+
+      await act();
+
+      expect(handler).toHaveBeenCalledWith({ organizationId: ORG, userId: USER });
+      expect(mockRemove).toHaveBeenCalledTimes(1);
+    });
+
+    test('remove: cancelling a pending add runs no handler', async () => {
+      const handler = jest.fn();
+      onBeforeMemberRemoved(handler);
+
+      await MembershipService.remove({ ...member, status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD });
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(mockRemove).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(actions)('%s: a failing handler keeps the member', async (_name, act) => {
+      onBeforeMemberRemoved(async () => { throw new Error('boom'); });
+
+      await expect(act()).rejects.toThrow('boom');
       expect(mockRemove).not.toHaveBeenCalled();
     });
   });
