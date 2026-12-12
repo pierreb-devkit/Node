@@ -50,6 +50,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Sign-up: the server sets the account provider (2026-12-12)
+
+- `POST /api/auth/signup` always creates the account with `provider: 'local'`. A `provider` sent in the body is ignored (no error). OAuth sign-ups and seeded users keep their own provider. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project that extends `SignupUserBase`: it no longer declares `provider`, and it is strict. `SignupUser` drops the field before validation; a custom schema does the same if its clients still send it.
+3. A test that needs an account with another provider creates it with `UserService.create`, not through the sign-up route.
+
+---
+
 ## Failed sign-in throws code UNAUTHORIZED instead of SERVICE_ERROR (2026-12-03)
 
 - `modules/auth/services/auth.service.js` `authenticate()`: an unknown email and a wrong password now both throw `AppError` with `code: 'UNAUTHORIZED'` (was `SERVICE_ERROR`). Message, status 401 and the timing-equalising dummy compare are unchanged.

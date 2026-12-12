@@ -10,8 +10,9 @@ import AppError from '../../../lib/helpers/AppError.js';
 import { hashPassword, comparePassword } from '../../../lib/helpers/password.js';
 import UserService from '../../users/services/users.service.js';
 
-// Precomputed valid bcrypt hash (cost=10, 60 chars), compared on the unknown-user
-// login path so it does the same work as the password-mismatch path.
+// Precomputed valid bcrypt hash (cost=10, 60 chars), compared when there is no stored
+// password (no account, or an account that signs in with OAuth only), so that every
+// sign-in runs one full compare.
 const DUMMY_PASSWORD_HASH = '$2b$10$wotSb2xPb8VF8lpBkulk0.e2xvYvDedhjMyuG/7w3GdPl1vdvogY2';
 
 /**
@@ -107,24 +108,18 @@ const isSessionCurrent = (user, payload) =>
  */
 const authenticate = async (email, password) => {
   const user = await UserService.getBrut({ email });
-  if (!user) {
-    // Unknown account — run a dummy compare against the sentinel hash to keep
-    // the work (and thus the response timing) indistinguishable from a real
-    // password mismatch, then throw the same generic error (anti-enumeration).
-    await comparePassword(password, DUMMY_PASSWORD_HASH);
-    throw new AppError('invalid user or password.', { status: 401, code: 'UNAUTHORIZED' });
-  }
 
   // Check lockout before attempting password comparison
-  await checkLockout(user);
+  if (user) await checkLockout(user);
 
-  if (await comparePassword(password, user.password)) {
+  const matches = await comparePassword(password, user?.password || DUMMY_PASSWORD_HASH);
+  // A match only counts against a stored password, never against the dummy hash
+  if (user?.password && matches) {
     await recordSuccessfulLogin(user);
     return removeSensitive(user);
   }
 
-  // Wrong password — record the failure
-  await recordFailedAttempt(user);
+  if (user) await recordFailedAttempt(user);
   throw new AppError('invalid user or password.', { status: 401, code: 'UNAUTHORIZED' });
 };
 
