@@ -370,6 +370,18 @@ describe('auth.signup.service — invited signup + mailer off does NOT auto-veri
   });
 });
 
+describe('auth.signup.service — account provider', () => {
+  test.each([undefined, 'local', 'google'])('creates the account with provider "local" when the body carries %s', async (provider) => {
+    const create = jest.fn().mockResolvedValue({ id: 'u1', email: 'self@test.com', provider: 'local' });
+    mockSignupServiceDeps({ config: baseConfig(), create });
+
+    const { default: SignupService } = await import('../services/auth.signup.service.js');
+    await SignupService.signup({ body: { email: 'self@test.com', password: 'P@ss1234!', provider }, query: {} });
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ provider: 'local' }));
+  });
+});
+
 describe('auth.signup.service — invite finalize ordering (#3995)', () => {
   test('finalize runs strictly AFTER organization provisioning and is the last pre-response step', async () => {
     const order = [];

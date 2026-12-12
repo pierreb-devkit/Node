@@ -171,15 +171,15 @@ const signup = async (req) => {
   // Force default role on public signup — clients must not self-assign admin.
   // Defense-in-depth against mass assignment: the SignupUser route schema already
   // rejects server-owned keys (.strict()), but UserService.create does NO whitelist
-  // filtering, so we ALSO scrub the body here. Force roles + emailVerified, and delete
-  // every server-owned field a client could otherwise seed (provider identity, reset /
+  // filtering, so we ALSO scrub the body here. Force roles, provider + emailVerified, and delete
+  // every server-owned field a client could otherwise seed (provider data, reset /
   // verification tokens, lockout counters). emailVerified:true would self-verify the
   // account and defeat the OAuth-annexation guard (linkProviderByEmail matches on
   // emailVerified:true); a pre-seeded providerData enables identity hijack.
   // `referredBy` is accepted by SignupUser (preventing a .strict() 422 on invite paths
   // that may send it) but ALWAYS deleted here — the server sets it via the invite
   // finalize seam so a client can never self-assign a referrer.
-  const safeBody = { ...req.body, roles: ['user'], emailVerified: false };
+  const safeBody = { ...req.body, roles: ['user'], provider: 'local', emailVerified: false };
   for (const serverOwned of [
     'providerData',
     'additionalProvidersData',

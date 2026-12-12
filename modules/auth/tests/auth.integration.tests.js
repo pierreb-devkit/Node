@@ -192,6 +192,23 @@ describe('Auth integration tests:', () => {
       }
     });
 
+    test('should set the local provider on signup whatever the body carries', async () => {
+      const email = 'register_provider_@test.com';
+      let created;
+      try {
+        const result = await agent
+          .post('/api/auth/signup')
+          .send({ email, password: credentials[1].password, provider: 'google' })
+          .expect(200);
+        created = result.body.user;
+        expect(created.provider).toBe('local');
+        const stored = await UserService.getBrut({ email });
+        expect(stored.provider).toBe('local');
+      } finally {
+        if (created) await UserService.remove(created);
+      }
+    });
+
     test('should reject signup that carries server-owned fields (mass assignment)', async () => {
       // A public signup may only set client-settable fields. Posting server-owned
       // fields (emailVerified, providerData, reset/verification tokens, roles) must be
