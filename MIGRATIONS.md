@@ -4,18 +4,6 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
-## Sign-up: the server sets the account provider (2026-12-12)
-
-- `POST /api/auth/signup` always creates the account with `provider: 'local'`. A `provider` sent in the body is ignored (no error). OAuth sign-ups and seeded users keep their own provider. No stored shape change, no migration.
-
-### Action for downstream
-
-1. Run `/update-stack` to pull the change.
-2. A project that extends `SignupUserBase`: it no longer declares `provider`, and it is strict. `SignupUser` drops the field before validation; a custom schema does the same if its clients still send it.
-3. A test that needs an account with another provider creates it with `UserService.create`, not through the sign-up route.
-
----
-
 ## Users carry the date of their last password change (2026-12-11)
 
 - New optional user field `passwordChangedAt`, set by the server when a password is reset or changed. A session token issued before that date is no longer accepted. A user without the date sees no change, so no migration and nobody is signed out at deploy.
@@ -48,6 +36,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 1. Run `/update-stack` to pull the change; the migration runs with the deploy.
 2. A test that mocks `organizations.removal.registry.js` and loads the invitations init or the membership service must add `onBeforeMemberRemoved` / `runBeforeMemberRemovedHandlers` to its mock.
+
+---
+
+## Sign-up: the server sets the account provider (2026-12-12)
+
+- `POST /api/auth/signup` always creates the account with `provider: 'local'`. A `provider` sent in the body is ignored (no error). OAuth sign-ups and seeded users keep their own provider. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project that extends `SignupUserBase`: it no longer declares `provider`, and it is strict. `SignupUser` drops the field before validation; a custom schema does the same if its clients still send it.
+3. A test that needs an account with another provider creates it with `UserService.create`, not through the sign-up route.
 
 ---
 
