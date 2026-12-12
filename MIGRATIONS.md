@@ -19,6 +19,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Password change has its own rate limit (2026-12-12)
+
+- `POST /api/users/password` uses the new `rateLimit.passwordChange` profile: 10 valid requests per signed-in user per 30 minutes, then 429. It is separate from `auth.lockout`, so it never changes whether the user can sign in. The profile is in the auth base config and applies in every environment. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project that wants other numbers overrides `rateLimit.passwordChange` in its own config.
+3. A test that sends more than 10 password changes for one user raises `rateLimit.passwordChange.max` in its test config.
+
+---
+
 ## Users carry the date of their last password change (2026-12-11)
 
 - New optional user field `passwordChangedAt`, set by the server when a password is reset or changed. A session token issued before that date is no longer accepted. A user without the date sees no change, so no migration and nobody is signed out at deploy.

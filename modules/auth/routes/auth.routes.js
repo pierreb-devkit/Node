@@ -41,9 +41,16 @@ export default (app) => {
 
   // Password change for the signed-in user. Owned by auth; the path stays under
   // /api/users and its CASL subject (UserAccount) is registered by the users policy.
+  // The limiter runs after the JWT step so that it counts per user, not per IP.
   app
     .route('/api/users/password')
-    .post(passport.authenticate('jwt', { session: false }), policy.isAllowed, model.isValid(UsersSchema.PasswordUpdate), authPassword.updatePassword);
+    .post(
+      passport.authenticate('jwt', { session: false }),
+      policy.isAllowed,
+      model.isValid(UsersSchema.PasswordUpdate),
+      limiters.passwordChange,
+      authPassword.updatePassword,
+    );
 
   // Setting up the users authentication api
   // Validate signup against the restricted, `.strict()` SignupUser schema (NOT the full
