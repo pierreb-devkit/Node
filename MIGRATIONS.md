@@ -52,6 +52,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## `sign.in` is read once for every sign-in route (2026-12-12)
+
+- `config.sign.in: false` applies to every sign-in route, local and OAuth (`/api/auth/:strategy` and its callback). The OAuth routes redirect to the front `/token` page with `errorCode: 'SIGNIN_DISABLED'`. `POST /api/auth/signin` keeps the same 404 answer.
+- OAuth does not know in advance whether an account exists, so with `sign.in: false` creating an account through Google or Apple is off too, for an invited user as well. Local signup (with or without an invitation), password reset, password change and sessions already open work as before.
+- `sign.in: true` (the default): no change.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project with its own sign-in route adds `auth.requireSigninEnabled` before the handler. A direct call to the `signin` controller no longer reads the switch itself.
+
+---
+
 ## A removed member's invitation no longer joins the organization (2026-12-11)
 
 - Removing a member, or a member leaving, now revokes the organization invitation that member joined through. An invitation joins once; coming back takes a new add.
