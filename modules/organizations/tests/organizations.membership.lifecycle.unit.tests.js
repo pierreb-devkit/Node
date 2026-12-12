@@ -263,6 +263,7 @@ describe('Membership owner_add lifecycle unit tests:', () => {
       mockSearchByNameOrEmail.mockResolvedValue([
         { _id: 'u7', email: 'Ada@example.com' },
         { _id: 'u8', email: 'other@example.com' }, // matched by name
+        { _id: 'u9' }, // no email
       ]);
 
       await MembershipService.list(ORG, 'ada');
@@ -271,7 +272,7 @@ describe('Membership owner_add lifecycle unit tests:', () => {
       expect(filter.organizationId).toBe(ORG);
       // A pending row shows its email only, so only the email can match it.
       expect(filter.$or).toEqual([
-        { status: MEMBERSHIP_STATUSES.ACTIVE, userId: { $in: ['u7', 'u8'] } },
+        { status: MEMBERSHIP_STATUSES.ACTIVE, userId: { $in: ['u7', 'u8', 'u9'] } },
         { status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD, userId: { $in: ['u7'] } },
       ]);
     });
