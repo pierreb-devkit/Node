@@ -7,11 +7,14 @@ import _ from 'lodash';
 import { jest } from '@jest/globals';
 import jwt from 'jsonwebtoken';
 import passport from 'passport';
+import AppleStrategy from 'passport-apple';
+import GoogleStrategy from 'passport-google-oauth20';
 
 import { bootstrap } from '../../../lib/app.js';
 import mongooseService from '../../../lib/services/mongoose.js';
 import config from '../../../config/index.js';
 import logger from '../../../lib/services/logger.js';
+import { oauthStateRequest } from './fixtures/oauth-state.js';
 
 /**
  * Unit tests
@@ -716,6 +719,7 @@ describe('Auth integration tests:', () => {
       const authenticateSpy = jest.spyOn(passport, 'authenticate').mockImplementationOnce(
         (strategy, callback) => () => callback(null, false),
       );
+      const oauthState = oauthStateRequest(config.jwt.secret);
       const victimEmail = 'oauthcb-victim@test.com';
       let victim;
       try {
@@ -730,7 +734,8 @@ describe('Auth integration tests:', () => {
           roles: ['user'],
         });
         const result = await agent
-          .post('/api/auth/google/callback')
+          .post(`/api/auth/google/callback?state=${oauthState.query.state}`)
+          .set('Cookie', `OAUTH_STATE=${oauthState.cookies.OAUTH_STATE}`)
           .send({ strategy: false, key: 'email', value: victimEmail, email: victimEmail });
 
         // No session may be issued to the attacker — the real security invariant.
@@ -753,6 +758,83 @@ describe('Auth integration tests:', () => {
       }
     });
 
+    describe('OAuth state cookie, with the real provider strategies', () => {
+      const exchange = jest.fn((code, params, cb) => cb(null, 'access', 'refresh', {}));
+
+      beforeAll(() => {
+        const verify = (_access, _refresh, _profile, cb) => cb(null, { id: 'mock-oauth-user-id' });
+        const google = new GoogleStrategy({ clientID: 'id', clientSecret: 'secret', callbackURL: 'https://api.example.com/api/auth/google/callback' }, verify);
+        const apple = new AppleStrategy(
+          { clientID: 'id', teamID: 'team', keyID: 'key', callbackURL: 'https://api.example.com/api/auth/apple/callback', privateKeyString: 'key', passReqToCallback: false },
+          verify,
+        );
+        for (const strategy of [google, apple]) {
+          strategy._oauth2.getOAuthAccessToken = exchange;
+          strategy.userProfile = (_token, done) => done(null, {});
+          passport.use(strategy);
+        }
+      });
+
+      beforeEach(() => exchange.mockClear());
+
+      afterAll(() => {
+        passport.unuse('google');
+        passport.unuse('apple');
+      });
+
+      /**
+       * Start the OAuth flow and read what the browser keeps and what the provider gets.
+       * @param {string} strategy - provider name
+       * @returns {Promise<{setCookie: string, cookie: string, state: string}>} cookie header, cookie pair and provider state
+       */
+      const start = async (strategy) => {
+        const res = await request(app).get(`/api/auth/${strategy}`).expect(302);
+        const setCookie = res.headers['set-cookie'].find((c) => c.startsWith('OAUTH_STATE='));
+        return { setCookie, cookie: setCookie.split(';')[0], state: new URL(res.headers.location).searchParams.get('state') };
+      };
+
+      test('Google: the callback accepts the state of the same browser and clears the cookie', async () => {
+        const { setCookie, cookie, state } = await start('google');
+        expect(setCookie).toMatch(/Max-Age=600;.*HttpOnly; SameSite=Lax$/);
+
+        const res = await request(app).get(`/api/auth/google/callback?code=abc&state=${state}`).set('Cookie', cookie).expect(302);
+
+        expect(res.headers.location).toMatch(/\/token$/);
+        expect(res.headers['set-cookie'].some((c) => c.startsWith('TOKEN='))).toBe(true);
+        expect(res.headers['set-cookie'].some((c) => c.startsWith('OAUTH_STATE=;'))).toBe(true);
+      });
+
+      test('Apple: the form POST callback accepts the state from the body', async () => {
+        const { setCookie, cookie, state } = await start('apple');
+        expect(setCookie).toMatch(/HttpOnly; Secure; SameSite=None$/);
+
+        const res = await request(app).post('/api/auth/apple/callback').type('form').set('Cookie', cookie).send({ code: 'abc', state }).expect(302);
+
+        expect(res.headers.location).toMatch(/\/token$/);
+        expect(res.headers['set-cookie'].some((c) => c.startsWith('TOKEN='))).toBe(true);
+      });
+
+      test.each([
+        ['no cookie', ({ state }) => ({ query: `&state=${state}` })],
+        ['no state', ({ cookie }) => ({ query: '', cookie })],
+        ['the state of another request', ({ cookie }, other) => ({ query: `&state=${other.state}`, cookie })],
+        ['a state of another length', ({ cookie }) => ({ query: '&state=abc', cookie })],
+        ['a repeated state param', ({ cookie, state }) => ({ query: `&state=${state}&state=${state}`, cookie })],
+      ])('the callback goes to the error page with %s', async (_label, build) => {
+        const { query, cookie } = build(await start('google'), await start('google'));
+        const req = request(app).get(`/api/auth/google/callback?code=abc${query}`);
+        if (cookie) req.set('Cookie', cookie);
+
+        const res = await req.expect(302);
+
+        const target = new URL(res.headers.location);
+        expect(target.pathname).toBe('/token');
+        expect(JSON.parse(target.searchParams.get('error')).errorCode).toBe('OAUTH_STATE_INVALID');
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(exchange).not.toHaveBeenCalled();
+      });
+    });
+
     test('should set tokenCookieOptions and redirect on classic web oAuth success', async () => {
       const mockUserId = 'mock-oauth-user-id-123';
       // Simulate 'google' being registered with passport (isEnabledOAuthProvider's
@@ -765,9 +847,10 @@ describe('Auth integration tests:', () => {
       );
       const cookies = {};
       const redirectCalls = [];
-      const mockReq = { params: { strategy: 'google' }, body: {} };
+      const mockReq = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
       const mockRes = {
         cookie(name, val, opts) { cookies[name] = { val, opts }; return this; },
+        clearCookie() { return this; },
         redirect(code, url) { redirectCalls.push({ code, url }); },
       };
 
@@ -789,9 +872,10 @@ describe('Auth integration tests:', () => {
       );
       const cookies = {};
       const redirectCalls = [];
-      const mockReq = { params: { strategy: 'google' } };
+      const mockReq = { params: { strategy: 'google' }, ...oauthStateRequest(config.jwt.secret) };
       const mockRes = {
         cookie(name, val, opts) { cookies[name] = { val, opts }; return this; },
+        clearCookie() { return this; },
         redirect(code, url) { redirectCalls.push({ code, url }); },
       };
 
@@ -812,9 +896,10 @@ describe('Auth integration tests:', () => {
       );
       const loggerSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
       const redirectCalls = [];
-      const mockReq = { params: { strategy: 'google' }, body: {} };
+      const mockReq = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
       const mockRes = {
         cookie() { return this; },
+        clearCookie() { return this; },
         redirect(code, url) { redirectCalls.push({ code, url }); },
       };
 
@@ -866,9 +951,10 @@ describe('Auth integration tests:', () => {
       );
       const loggerSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
       const redirectCalls = [];
-      const mockReq = { params: { strategy: 'google' }, body: {} };
+      const mockReq = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
       const mockRes = {
         cookie() { return this; },
+        clearCookie() { return this; },
         redirect(code, url) { redirectCalls.push({ code, url }); },
       };
 
@@ -901,9 +987,10 @@ describe('Auth integration tests:', () => {
       );
       const loggerSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
       const redirectCalls = [];
-      const mockReq = { params: { strategy: 'google' }, body: {} };
+      const mockReq = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
       const mockRes = {
         cookie() { return this; },
+        clearCookie() { return this; },
         redirect(code, url) { redirectCalls.push({ code, url }); },
       };
 
@@ -931,9 +1018,10 @@ describe('Auth integration tests:', () => {
       const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
       const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
       const redirectCalls = [];
-      const mockReq = { params: { strategy: 'apple' }, body: {} };
+      const mockReq = { params: { strategy: 'apple' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
       const mockRes = {
         cookie() { return this; },
+        clearCookie() { return this; },
         redirect(code, url) { redirectCalls.push({ code, url }); },
       };
 
@@ -965,8 +1053,8 @@ describe('Auth integration tests:', () => {
       );
       const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
       const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
-      const mockReq = { params: { strategy: 'google' }, body: {} };
-      const mockRes = { cookie() { return this; }, redirect() {} };
+      const mockReq = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
+      const mockRes = { cookie() { return this; }, clearCookie() { return this; }, redirect() {} };
 
       await AuthController.oauthCallback(mockReq, mockRes, () => {});
 
@@ -987,8 +1075,8 @@ describe('Auth integration tests:', () => {
         (strategy, callback) => () => callback(hostileErr, null),
       );
       const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
-      const mockReq = { params: { strategy: 'google' }, body: {} };
-      const mockRes = { cookie() { return this; }, redirect() {} };
+      const mockReq = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
+      const mockRes = { cookie() { return this; }, clearCookie() { return this; }, redirect() {} };
 
       await AuthController.oauthCallback(mockReq, mockRes, () => {});
 
@@ -1011,9 +1099,10 @@ describe('Auth integration tests:', () => {
       const loggerSpy = jest.spyOn(logger, 'warn').mockImplementation(() => {});
       const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
       const redirectCalls = [];
-      const mockReq = { params: { strategy: 'google' }, body: {} };
+      const mockReq = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest(config.jwt.secret) };
       const mockRes = {
         cookie() { return this; },
+        clearCookie() { return this; },
         redirect(code, url) { redirectCalls.push({ code, url }); },
       };
 

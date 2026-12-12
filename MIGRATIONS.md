@@ -52,6 +52,20 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## The OAuth flow keeps its `state` in a short-lived cookie (2026-12-12)
+
+- `GET /api/auth/:strategy` sets an httpOnly `OAUTH_STATE` cookie (10 minutes) and sends the matching `state` to the provider. The callback checks that both match, then clears the cookie. No session store, no stored shape change, no new config: the value is signed with `jwt.secret`.
+- The cookie is `SameSite=Lax` for Google and `SameSite=None; Secure` for Apple, which returns with a form POST. `cookie.sameSite` does not apply to it.
+- When they do not match, the callback redirects to the front `/token` page with `errorCode: 'OAUTH_STATE_INVALID'`. A sign-in started before the deploy and finished after it gets this page once.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. Start the flow with a browser navigation to `/api/auth/:strategy`, on exactly the same host as the provider's `callbackURL`: the cookie is bound to the host that started the flow (`localhost` and `127.0.0.1` are two hosts).
+3. A test that calls `oauthCallback` directly sends a matching state: see `modules/auth/tests/fixtures/oauth-state.js`.
+
+---
+
 ## `sign.in` is read once for every sign-in route (2026-12-12)
 
 - `config.sign.in: false` applies to every sign-in route, local and OAuth (`/api/auth/:strategy` and its callback). The OAuth routes redirect to the front `/token` page with `errorCode: 'SIGNIN_DISABLED'`. `POST /api/auth/signin` keeps the same 404 answer.

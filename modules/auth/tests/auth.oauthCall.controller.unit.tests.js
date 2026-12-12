@@ -85,12 +85,12 @@ describe('auth.controller oauthCall:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = { params: { strategy: 'google' } };
-    const res = {};
+    const res = { cookie: jest.fn() };
     const next = jest.fn();
 
     AuthController.oauthCall(req, res, next);
 
-    expect(mockPassport.authenticate).toHaveBeenCalledWith('google', { session: false });
+    expect(mockPassport.authenticate).toHaveBeenCalledWith('google', { session: false, state: expect.any(String) });
     expect(authenticateMiddleware).toHaveBeenCalledWith(req, res, next);
     expect(next).not.toHaveBeenCalled();
   });
@@ -103,12 +103,12 @@ describe('auth.controller oauthCall:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = { params: { strategy: 'apple' } };
-    const res = {};
+    const res = { cookie: jest.fn() };
     const next = jest.fn();
 
     AuthController.oauthCall(req, res, next);
 
-    expect(mockPassport.authenticate).toHaveBeenCalledWith('apple', { session: false });
+    expect(mockPassport.authenticate).toHaveBeenCalledWith('apple', { session: false, state: expect.any(String) });
     expect(authenticateMiddleware).toHaveBeenCalledWith(req, res, next);
   });
 });

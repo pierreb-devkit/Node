@@ -2,6 +2,7 @@
  * Module dependencies.
  */
 import { jest, describe, test, expect, beforeEach } from '@jest/globals';
+import { oauthStateRequest } from './fixtures/oauth-state.js';
 
 /**
  * Unit tests for auth.controller oauthCallback() — handleSignupOrganization
@@ -33,18 +34,15 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
   /**
    * Register every mock auth.controller's dependency graph needs for this
    * suite, mirroring `auth-controller.mock-setup.js`'s shared fixture (kept
-   * local here since it also needs the organizations.service + jwt secret
+   * local here since it also needs the organizations.service + jwt expiry
    * knobs the shared fixture doesn't expose). Call from `beforeEach` (default
-   * jwt secret) or a single test that needs a broken secret to force
+   * jwt expiry) or a single test that needs an invalid expiry to force
    * `jwt.sign` to throw synchronously.
    * @param {Object} [opts]
-   * @param {string|undefined} [opts.jwtSecret] - `config.jwt.secret`; omit for the default `'s'`,
-   *   pass `undefined` explicitly (via `{ jwtSecret: undefined }`) to make `jsonwebtoken` throw —
-   *   NOT a default-parameter value, since `{ jwtSecret = 's' }` would silently mask that case.
+   * @param {number|null} [opts.jwtExpiresIn=3600] - `config.jwt.expiresIn`; pass `null` to make `jsonwebtoken` throw
    * @returns {{handleSignupOrganizationMock: import('@jest/globals').Mock}}
    */
-  const registerMocks = (opts = {}) => {
-    const jwtSecret = Object.hasOwn(opts, 'jwtSecret') ? opts.jwtSecret : 's';
+  const registerMocks = ({ jwtExpiresIn = 3600 } = {}) => {
     jest.resetModules();
 
     const handleSignupOrganizationMock = jest.fn().mockResolvedValue({ _id: 'org_001' });
@@ -63,7 +61,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     jest.unstable_mockModule('../../../config/index.js', () => ({
       default: {
         sign: { up: true, in: true },
-        jwt: { secret: jwtSecret, expiresIn: 3600 },
+        jwt: { secret: 's', expiresIn: jwtExpiresIn },
         cookie: { secure: true, sameSite: 'lax' },
         organizations: { enabled: true },
         app: { title: 'Test', contact: 'a@b.com' },
@@ -154,6 +152,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     const redirectCalls = [];
     const res = {
       cookie(name, val, opts) { cookies[name] = { val, opts }; return this; },
+      clearCookie() { return this; },
       redirect(code, url) { redirectCalls.push({ code, url }); },
     };
     return { res, cookies, redirectCalls };
@@ -164,7 +163,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, user, { created: true }));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, cookies, redirectCalls } = buildRes();
 
     await AuthController.oauthCallback(req, res, () => {});
@@ -184,7 +183,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, user, { created: false }));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, cookies, redirectCalls } = buildRes();
 
     await AuthController.oauthCallback(req, res, () => {});
@@ -199,7 +198,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, user, { created: false }));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, cookies, redirectCalls } = buildRes();
 
     await AuthController.oauthCallback(req, res, () => {});
@@ -216,7 +215,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, user));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, cookies, redirectCalls } = buildRes();
 
     await AuthController.oauthCallback(req, res, () => {});
@@ -230,7 +229,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(new Error('token exchange failed'), null));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, redirectCalls } = buildRes();
 
     await AuthController.oauthCallback(req, res, () => {});
@@ -243,7 +242,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, null));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, redirectCalls } = buildRes();
 
     await AuthController.oauthCallback(req, res, () => {});
@@ -258,7 +257,7 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, user, { created: true }));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, cookies, redirectCalls } = buildRes();
 
     // Must not throw / must not reject the caller's await.
@@ -272,15 +271,15 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
 
   test('a throw past the org-provisioning branch (e.g. jwt.sign failing) is caught by the outer handler and redirects with the canonical error envelope, not an unhandled rejection', async () => {
     // Real `jsonwebtoken` (not mocked in this suite) throws synchronously when
-    // handed no secret — exercises the outer try/catch this fix adds around
+    // handed an invalid expiry — exercises the outer try/catch this fix adds around
     // the whole passport callback, past the org-provisioning best-effort branch.
-    registerMocks({ jwtSecret: undefined });
+    registerMocks({ jwtExpiresIn: null });
 
     const user = { id: 'user_004', currentOrganization: 'org_existing' };
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, user));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const { res, cookies, redirectCalls } = buildRes();
 
     // Must not throw / must not reject the caller's await — the outer catch owns it.
@@ -303,12 +302,13 @@ describe('auth.controller oauthCallback — handleSignupOrganization wiring:', (
     mockPassport.authenticate.mockImplementation((strategy, callback) => () => callback(null, user, { created: false }));
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
-    const req = { params: { strategy: 'google' }, body: {} };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
     const cookies = {};
     const redirectCalls = [];
     const res = {
       headersSent: false,
       cookie(name, val, opts) { cookies[name] = { val, opts }; return this; },
+      clearCookie() { return this; },
       // Simulates the success res.redirect() itself starting to write the
       // response (headersSent flips true) before throwing — an edge case a
       // future statement between res.cookie and res.redirect could introduce.
