@@ -51,9 +51,8 @@ const config = {
       standardHeaders: true,
       legacyHeaders: false,
     },
-    // POST /api/users/password, per signed-in user. Kept apart from auth.lockout, so
-    // attempts made here never change whether the user can sign in. The window matches
-    // auth.lockout.lockDuration. Lives in this base layer so it applies under every env.
+    // POST /api/users/password, per signed-in user. Separate from auth.lockout.
+    // Lives in this base layer so it applies under every env.
     passwordChange: {
       windowMs: 30 * 60 * 1000, // 30 min
       max: 10,
