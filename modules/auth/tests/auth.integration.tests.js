@@ -806,7 +806,10 @@ describe('Auth integration tests:', () => {
 
       test('Apple: an error posted in the form body goes to the error page', async () => {
         const { cookie, state } = await start('apple');
+        const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
         const res = await request(app).post('/api/auth/apple/callback').type('form').set('Cookie', cookie).send({ error: 'user_cancelled_authorize', state }).expect(302);
+        expect(errorSpy).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
         const target = new URL(res.headers.location);
         expect(target.pathname).toBe('/token');
         expect(JSON.parse(target.searchParams.get('error')).errorCode).toBe('user_cancelled_authorize');
