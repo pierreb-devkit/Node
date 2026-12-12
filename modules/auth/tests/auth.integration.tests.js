@@ -2086,6 +2086,32 @@ describe('Auth integration tests:', () => {
       }
     });
 
+    test.each([
+      ['a new account', {}],
+      ['an expired lock', { failedLoginAttempts: 5, lockUntil: new Date(Date.now() - 1000) }],
+    ])('should count each of several sign-ins that arrive together (%s)', async (_label, state) => {
+      const maxAttempts = config.auth?.lockout?.maxAttempts ?? 5;
+      await UserService.updateById(lockUser.id, state);
+      const results = await Promise.all(
+        Array.from({ length: maxAttempts + 10 }, () => request(app).post('/api/auth/signin').send({ email: lockEmail, password: 'WrongP@ss123' })),
+      );
+      const statuses = results.map(({ status }) => status);
+      expect(statuses.filter((status) => status === 401)).toHaveLength(maxAttempts);
+      expect(statuses.filter((status) => status === 423)).toHaveLength(10);
+      const dbUser = await UserService.getBrut({ email: lockEmail });
+      expect(dbUser.failedLoginAttempts).toBe(maxAttempts);
+      expect(dbUser.lockUntil.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    test('should accept the right password on the last attempt and reset the count', async () => {
+      const maxAttempts = config.auth?.lockout?.maxAttempts ?? 5;
+      await UserService.updateById(lockUser.id, { failedLoginAttempts: maxAttempts - 1 });
+      await request(app).post('/api/auth/signin').send({ email: lockEmail, password: lockPassword }).expect(200);
+      const dbUser = await UserService.getBrut({ email: lockEmail });
+      expect(dbUser.failedLoginAttempts).toBe(0);
+      expect(dbUser.lockUntil).toBeNull();
+    });
+
     afterEach(async () => {
       try {
         if (lockUser) await UserService.remove(lockUser);

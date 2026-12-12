@@ -4,6 +4,21 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Sign-in counts an attempt in one database update (2026-12-12)
+
+- `AuthService.authenticate()` counts the attempt and sets the lock in one update, before it compares the password. A successful sign-in resets both, as before. Responses, limits and stored fields are unchanged: no config change, no migration.
+- An attempt counts while it is still running: when more than `auth.lockout.maxAttempts` sign-ins of one account arrive at the same moment, the extra ones answer 423 even with the right password.
+- `AuthService.checkLockout(user)` only checks the lock. It no longer writes when the lock has expired: the next sign-in attempt restarts the count.
+- `AuthService.recordFailedAttempt()` is removed.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. Code that calls `AuthService.recordFailedAttempt(user)` calls `UserService.countSigninAttempt(id, { maxAttempts, lockUntil })` before it compares the password, and `AuthService.recordSuccessfulLogin(user)` after a match.
+3. A test that mocks `UserService` and calls `AuthService.authenticate()` adds `countSigninAttempt` to its mock.
+
+---
+
 ## Users carry the date of their last password change (2026-12-11)
 
 - New optional user field `passwordChangedAt`, set by the server when a password is reset or changed. A session token issued before that date is no longer accepted. A user without the date sees no change, so no migration and nobody is signed out at deploy.

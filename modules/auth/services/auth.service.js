@@ -30,7 +30,7 @@ const removeSensitive = (user, conf) => {
 /**
  * @desc Check whether the user account is currently locked and throw if so
  * @param {Object} user - Mongoose user document
- * @returns {Promise<Object>} user with lock state reset when an expired lock is detected
+ * @returns {Promise<Object>} the same user; the next sign-in attempt restarts the count of an expired lock
  */
 const checkLockout = async (user) => {
   if (user.lockUntil && user.lockUntil > new Date()) {
@@ -50,30 +50,23 @@ const checkLockout = async (user) => {
       details: { remainingMs },
     });
   }
-  // If lock has expired, atomically reset attempts so the user can try again
-  if (user.lockUntil && user.lockUntil <= new Date()) {
-    await UserService.updateById(user._id, { failedLoginAttempts: 0, lockUntil: null });
-    user.failedLoginAttempts = 0;
-    user.lockUntil = null;
-  }
   return user;
 };
 
 /**
- * @desc Record a failed login attempt and lock the account when the threshold is reached.
- * Uses atomic $inc to prevent parallel sign-in attempts from overwriting each other.
+ * @desc Count a sign-in attempt before its password is compared. One atomic update counts
+ * it and locks the account on the last allowed attempt; a successful login resets both.
  * @param {Object} user - Mongoose user document
- * @returns {Promise<void>} resolves after persisting the updated attempt counter
+ * @returns {Promise<void>} resolves when the attempt may go on
+ * @throws {AppError} 423 ACCOUNT_LOCKED when no attempt is left
  */
-const recordFailedAttempt = async (user) => {
+const countAttempt = async (user) => {
   const maxAttempts = config.auth?.lockout?.maxAttempts ?? 5;
   const lockMinutes = config.auth?.lockout?.lockDuration ?? 30;
-  await UserService.updateById(user._id, { $inc: { failedLoginAttempts: 1 } });
-  // Re-read the authoritative attempt count from DB after atomic $inc (getBrut to include lockout fields)
-  const updated = await UserService.getBrut({ id: user._id });
-  if (updated && updated.failedLoginAttempts >= maxAttempts) {
-    await UserService.updateById(user._id, { $set: { lockUntil: new Date(Date.now() + lockMinutes * 60 * 1000) } });
-  }
+  const lockUntil = new Date(Date.now() + lockMinutes * 60 * 1000);
+  const counted = await UserService.countSigninAttempt(user._id, { maxAttempts, lockUntil });
+  // Locked since the user was read, by an attempt that arrived together with this one
+  if (!counted) await checkLockout({ lockUntil });
 };
 
 /**
@@ -109,8 +102,11 @@ const isSessionCurrent = (user, payload) =>
 const authenticate = async (email, password) => {
   const user = await UserService.getBrut({ email });
 
-  // Check lockout before attempting password comparison
-  if (user) await checkLockout(user);
+  // Check the lock and count the attempt before the password comparison
+  if (user) {
+    await checkLockout(user);
+    await countAttempt(user);
+  }
 
   const matches = await comparePassword(password, user?.password || DUMMY_PASSWORD_HASH);
   // A match only counts against a stored password, never against the dummy hash
@@ -119,7 +115,6 @@ const authenticate = async (email, password) => {
     return removeSensitive(user);
   }
 
-  if (user) await recordFailedAttempt(user);
   throw new AppError('invalid user or password.', { status: 401, code: 'UNAUTHORIZED' });
 };
 
@@ -178,7 +173,6 @@ export default {
   checkPassword,
   generateRandomPassphrase,
   checkLockout,
-  recordFailedAttempt,
   recordSuccessfulLogin,
   isSessionCurrent,
 };
