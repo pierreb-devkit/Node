@@ -5,6 +5,7 @@ import passport from 'passport';
 
 import model from '../../../lib/middlewares/model.js';
 import policy from '../../../lib/middlewares/policy.js';
+import limiters from '../../../lib/middlewares/rateLimiter.js';
 import organizationsMiddleware from '../middlewares/organizations.middleware.js';
 import members from '../controllers/organizations.membership.controller.js';
 import membershipSchema from '../models/organizations.membership.schema.js';
@@ -21,14 +22,14 @@ export default (app) => {
     .route('/api/organizations/:organizationId/members')
     .all(passport.authenticate('jwt', { session: false }), organizationsMiddleware.loadMembership, policy.isAllowed)
     .get(members.list)
-    .post(model.isValid(membershipSchema.MembershipAdd), members.addMember);
+    .post(limiters.api, model.isValid(membershipSchema.MembershipAdd), members.addMember);
 
   // User-directory lookup by EXACT email (owner/admin add-member affordance, P5b).
   // Registered BEFORE /members/:memberId so 'search' is not captured as :memberId.
   app
     .route('/api/organizations/:organizationId/members/search')
     .all(passport.authenticate('jwt', { session: false }), organizationsMiddleware.loadMembership, policy.isAllowed)
-    .get(members.findUserByEmail);
+    .get(limiters.api, members.findUserByEmail);
 
   app
     .route('/api/organizations/:organizationId/members/:memberId')

@@ -5,7 +5,10 @@ Organizations, memberships and the current-organization switch.
 ## Bringing people in
 
 - **An existing account** — `POST /api/organizations/:organizationId/members` (`addMember`):
-  an owner/admin adds the user as a PENDING `owner_add` membership the user accepts.
+  an owner/admin adds the user, by `email` (or `userId`), as a PENDING `owner_add` membership
+  the user accepts. Until then the organization sees that person by id and email only: in the
+  lookup (`GET …/members/search`), the add response and the members list. Both the lookup and
+  the add use the `api` rate-limit profile.
 - **An email with no account** — the `invitations` module owns it:
   `POST /api/organizations/:organizationId/invitations` sends a signup invite that carries the
   organization and role (see `modules/invitations/README.md` § Organization invites). There is

@@ -36,7 +36,7 @@ const list = async (req, res) => {
  *   email, to add them as a member (P5b affordance). GDPR/privacy: deliberately
  *   exact-match only (no fuzzy name enumeration of the user directory) and gated by
  *   the same owner/admin CASL `create Membership` ability the add-member route uses.
- *   Returns minimal identity (id, displayName, email) for a match, or null.
+ *   Returns the id and email only for a match, or null.
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
  * @returns {Promise<void>}
@@ -65,6 +65,7 @@ const findUserByEmail = async (req, res) => {
  * @function addMember
  * @description Endpoint for an org owner/admin to add a user as a member. Creates a
  *   PENDING owner_add membership the INVITED USER must accept (consent — invariant #1).
+ *   The target is the `email` of an existing account, or its `userId` (`email` wins).
  *   Role gate mirrors updateRole: only OWNERS may grant owner/admin; admins may only
  *   add plain members.
  *
@@ -84,7 +85,7 @@ const findUserByEmail = async (req, res) => {
  */
 const addMember = async (req, res) => {
   try {
-    const { userId, role } = req.body;
+    const { email, userId, role } = req.body;
     const requestedRole = role || MEMBERSHIP_ROLES.MEMBER;
 
     // Actor-role gate (mirrors updateRole/remove): only an org owner/admin (or a global
@@ -101,9 +102,12 @@ const addMember = async (req, res) => {
       return responses.error(res, 403, 'Forbidden', 'Only owners can add a member with an elevated role')();
     }
 
+    const targetId = email ? (await MembershipService.findUserByExactEmail(email))?.id : userId;
+    if (!targetId) return responses.error(res, 404, 'Not Found', 'No account with that email has been found')();
+
     const membership = await MembershipService.addMember(
       req.organization._id || req.organization.id,
-      userId,
+      targetId,
       requestedRole,
       req.user._id || req.user.id,
     );

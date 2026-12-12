@@ -269,6 +269,29 @@ describe('Membership controller unit tests:', () => {
       expect(res.status).not.toHaveBeenCalledWith(403);
     });
 
+    test('a member is added by email (email wins over userId)', async () => {
+      mockFindUserByExactEmail.mockResolvedValue({ id: 'u9', email: 'ada@x.com' });
+      mockAddMember.mockResolvedValue({ id: 'mNew' });
+      const req = mockReq({ membership: { role: MEMBERSHIP_ROLES.OWNER }, body: { email: 'ada@x.com', userId: 'other' } });
+      const res = mockRes();
+
+      await membershipController.addMember(req, res);
+
+      expect(mockFindUserByExactEmail).toHaveBeenCalledWith('ada@x.com');
+      expect(mockAddMember).toHaveBeenCalledWith('org1', 'u9', MEMBERSHIP_ROLES.MEMBER, 'u1');
+    });
+
+    test('an email with no account → 404, service not called', async () => {
+      mockFindUserByExactEmail.mockResolvedValue(null);
+      const req = mockReq({ membership: { role: MEMBERSHIP_ROLES.OWNER }, body: { email: 'none@x.com' } });
+      const res = mockRes();
+
+      await membershipController.addMember(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(mockAddMember).not.toHaveBeenCalled();
+    });
+
     test('admin can add a plain member', async () => {
       mockAddMember.mockResolvedValue({ id: 'mNew' });
       const req = mockReq({ membership: { role: MEMBERSHIP_ROLES.ADMIN }, body: { userId: 'u9' } });
@@ -349,7 +372,7 @@ describe('Membership controller unit tests:', () => {
 
   describe('findUserByEmail', () => {
     test('owner gets a matched user', async () => {
-      mockFindUserByExactEmail.mockResolvedValue({ id: 'u9', displayName: 'Ada Lovelace', email: 'ada@x.com' });
+      mockFindUserByExactEmail.mockResolvedValue({ id: 'u9', email: 'ada@x.com' });
       const req = mockReq({ membership: { role: MEMBERSHIP_ROLES.OWNER }, query: { email: 'ada@x.com' } });
       const res = mockRes();
 

@@ -347,7 +347,7 @@ describe('Membership consent service unit tests:', () => {
     test('returns minimal identity for a matched user', async () => {
       mockFindByEmail.mockResolvedValue({ _id: 'u9', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@x.com' });
       const result = await MembershipService.findUserByExactEmail('ada@x.com');
-      expect(result).toEqual({ id: 'u9', displayName: 'Ada Lovelace', email: 'ada@x.com' });
+      expect(result).toEqual({ id: 'u9', email: 'ada@x.com' });
     });
 
     test('returns null when no user matches', async () => {

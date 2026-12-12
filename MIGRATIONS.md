@@ -4,18 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
-## Sign-in counts an attempt in one database update (2026-12-12)
+## Members are added by email, a pending row shows the email (2026-12-12)
 
-- `AuthService.authenticate()` counts the attempt and sets the lock in one update, before it compares the password. A successful sign-in resets both, as before. Responses, limits and stored fields are unchanged: no config change, no migration.
-- Attempts in progress count towards `auth.lockout.maxAttempts`; beyond it the answer is 423.
-- `AuthService.checkLockout(user)` only checks the lock. It no longer writes when the lock has expired: the next sign-in attempt restarts the count.
-- `AuthService.recordFailedAttempt()` is removed.
+- `POST /api/organizations/:organizationId/members` accepts `email` as well as `userId` (`email` wins when both are sent; an unknown email answers 404).
+- `GET /api/organizations/:organizationId/members/search` answers `{ id, email }`: `displayName` is gone. `id` stays for now; clients should move to adding by `email`.
+- A pending `owner_add` row (members list, add and role-update responses) carries `userId: { _id, email }` only, and the list search matches it by email only. The full profile shows once the person accepts.
+- Both member routes above now use the `api` rate-limit profile. No stored shape change, no migration.
 
 ### Action for downstream
 
-1. Run `/update-stack` to pull the change.
-2. Code that calls `AuthService.recordFailedAttempt(user)` calls `UserService.countSigninAttempt(id, { maxAttempts, lockUntil })` before it compares the password, and `AuthService.recordSuccessfulLogin(user)` after a match.
-3. A test that mocks `UserService` and calls `AuthService.authenticate()` adds `countSigninAttempt` to its mock.
+1. Run `/update-stack` on the Vue project first (it works with both API versions), then on the Node project.
+2. A client that reads `displayName` from the lookup, or a name on a pending row, shows the email instead.
+3. A project whose `rateLimit.api` cap is very low should check that it leaves room for adding a team.
 
 ---
 
@@ -87,6 +87,21 @@ Breaking changes and upgrade notes for downstream projects.
 1. Run `/update-stack` to pull the change.
 2. A project that extends `SignupUserBase`: it no longer declares `provider`, and it is strict. `SignupUser` drops the field before validation; a custom schema does the same if its clients still send it.
 3. A test that needs an account with another provider creates it with `UserService.create`, not through the sign-up route.
+
+---
+
+## Sign-in counts an attempt in one database update (2026-12-12)
+
+- `AuthService.authenticate()` counts the attempt and sets the lock in one update, before it compares the password. A successful sign-in resets both, as before. Responses, limits and stored fields are unchanged: no config change, no migration.
+- Attempts in progress count towards `auth.lockout.maxAttempts`; beyond it the answer is 423.
+- `AuthService.checkLockout(user)` only checks the lock. It no longer writes when the lock has expired: the next sign-in attempt restarts the count.
+- `AuthService.recordFailedAttempt()` is removed.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. Code that calls `AuthService.recordFailedAttempt(user)` calls `UserService.countSigninAttempt(id, { maxAttempts, lockUntil })` before it compares the password, and `AuthService.recordSuccessfulLogin(user)` after a match.
+3. A test that mocks `UserService` and calls `AuthService.authenticate()` adds `countSigninAttempt` to its mock.
 
 ---
 
