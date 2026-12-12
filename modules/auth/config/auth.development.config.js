@@ -51,6 +51,15 @@ const config = {
       standardHeaders: true,
       legacyHeaders: false,
     },
+    // POST /api/users/password, per signed-in user. Separate from auth.lockout.
+    // Lives in this base layer so it applies under every env.
+    passwordChange: {
+      windowMs: 30 * 60 * 1000, // 30 min
+      max: 10,
+      message: { message: 'Too many requests, please try again later.' },
+      standardHeaders: true,
+      legacyHeaders: false,
+    },
   },
 };
 

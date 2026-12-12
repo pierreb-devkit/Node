@@ -165,6 +165,25 @@ describe('User integration tests:', () => {
       }
     });
 
+    test('should limit password change attempts per user and leave sign-in and other users as they are', async () => {
+      const { max } = config.rateLimit.passwordChange;
+      const wrong = { newPassword: 'Waos.azs@^:SA3$&2', verifyPassword: 'Waos.azs@^:SA3$&2', currentPassword: 'some_wrong_passwordAa$' };
+      for (let i = 0; i < max; i += 1) await agent.post('/api/users/password').send(wrong).expect(422);
+      await agent.post('/api/users/password').send({ ...wrong, currentPassword: credentials[0].password }).expect(429);
+
+      // sign-in keeps its own count
+      await request(app).post('/api/auth/signin').send({ email: credentials[0].email, password: credentials[0].password }).expect(200);
+
+      // the limit follows the user, not the address the request comes from
+      const otherAgent = request.agent(app);
+      const other = await otherAgent.post('/api/auth/signup').send({ ..._user, email: 'account-other@test.com' }).expect(200);
+      try {
+        await otherAgent.post('/api/users/password').send(wrong).expect(422);
+      } finally {
+        await UserService.remove(other.body.user);
+      }
+    });
+
     test('should not be able to change user own password if no new password is at all given', async () => {
       try {
         const result = await agent
