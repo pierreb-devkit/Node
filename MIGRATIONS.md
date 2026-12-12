@@ -28,7 +28,7 @@ Breaking changes and upgrade notes for downstream projects.
 
 ## `sign.in` is read once for every sign-in route (2026-12-12)
 
-- `config.sign.in: false` now also covers the OAuth routes (`/api/auth/:strategy` and its callback). They redirect to the front `/token` page with `errorCode: 'SIGNIN_DISABLED'`. `POST /api/auth/signin` keeps the same 404 answer, now sent before the credentials are read.
+- `config.sign.in: false` applies to every sign-in route, local and OAuth (`/api/auth/:strategy` and its callback). The OAuth routes redirect to the front `/token` page with `errorCode: 'SIGNIN_DISABLED'`. `POST /api/auth/signin` keeps the same 404 answer.
 - OAuth does not know in advance whether an account exists, so with `sign.in: false` creating an account through Google or Apple is off too, for an invited user as well. Local signup (with or without an invitation), password reset, password change and sessions already open work as before.
 - `sign.in: true` (the default): no change.
 

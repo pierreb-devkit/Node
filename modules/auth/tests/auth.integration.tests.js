@@ -307,7 +307,7 @@ describe('Auth integration tests:', () => {
       config.sign.in = true;
     });
 
-    test('should answer signin before reading the credentials when sign.in is off', async () => {
+    test('should answer 404 on signin when sign.in is off', async () => {
       const authenticateSpy = jest.spyOn(passport, 'authenticate');
       config.sign.in = false;
       try {
