@@ -669,7 +669,7 @@ const oauthCallback = async (req, res, next) => {
   res.clearCookie('OAUTH_STATE', oauthStateCookieOptions(strategy));
   // Apple posts its errors in the form body, where the strategy does not look for them.
   if (typeof req.body?.error === 'string') {
-    const err = { code: req.body.error };
+    const err = { name: 'AuthorizationError', code: req.body.error };
     logOAuthCallbackFailure(strategy, err);
     return oauthErrorRedirect(res, err, 'oAuth error');
   }
