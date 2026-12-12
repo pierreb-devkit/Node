@@ -4,14 +4,14 @@
  * Unit tests for auth.password.controller `forgot` handler.
  * Security regression guard:
  *   - Must return a UNIFORM response for both known and unknown emails (anti-enumeration, #3722).
- *   - Must run a dummy bcrypt hash on the unknown-user path to equalise timing (anti-timing-oracle, #3722).
- *   - Mail-send failure must NOT re-introduce an enumeration oracle (#3722 follow-up).
+ *   - Must answer before the token save and the mail, which run in the background.
+ *   - A failed mail must give the same answer too (#3722 follow-up).
  */
 import { jest, describe, test, expect, beforeEach } from '@jest/globals';
 
 const UNIFORM_MSG = 'If that email exists, a reset link has been sent.';
 
-describe('auth.password.controller.forgot — account enumeration + timing oracle (#3722):', () => {
+describe('auth.password.controller.forgot — same answer for every email (#3722):', () => {
   let mockGetBrut;
   let mockUpdate;
   let mockSendMail;
@@ -98,23 +98,6 @@ describe('auth.password.controller.forgot — account enumeration + timing oracl
 
     // Must call responses.success with the EXACT uniform message
     expect(responses.success).toHaveBeenCalledWith(res, UNIFORM_MSG);
-  });
-
-  test('should perform a dummy hash on the unknown-user path to equalise timing', async () => {
-    // Unknown user — getBrut returns null
-    mockGetBrut.mockResolvedValueOnce(null);
-
-    const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
-    const { default: AuthService } = await import('../../../modules/auth/services/auth.service.js');
-
-    const req = { body: { email: 'ghost@example.com' } };
-    const res = {};
-
-    await PasswordController.forgot(req, res);
-
-    // Dummy hash must have been called (comparePassword or hashPassword)
-    const dummyCalled = AuthService.comparePassword.mock.calls.length > 0 || AuthService.hashPassword.mock.calls.length > 0;
-    expect(dummyCalled).toBe(true);
   });
 
   test('should return a UNIFORM success response for a known local user (same as unknown path)', async () => {
@@ -245,20 +228,66 @@ describe('auth.password.controller.forgot — account enumeration + timing oracl
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
-  test('should hand a token-save failure to responses.error with no fixed status (#4304)', async () => {
-    const knownUser = { id: 'u5', email: 'save@example.com', provider: 'local' };
-    const saveErr = Object.assign(new Error('write conflict'), { status: 409 });
-    mockGetBrut.mockResolvedValueOnce(knownUser);
-    mockUpdate.mockRejectedValueOnce(saveErr);
+  describe('answers first, then does the account work', () => {
+    const knownUser = { id: 'u5', email: 'first@example.com', provider: 'local' };
+    const never = () => new Promise(() => {});
 
-    const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
-    const { default: responses } = await import('../../../lib/helpers/responses.js');
+    /**
+     * @desc Flush the pending promise callbacks.
+     * @returns {Promise<void>}
+     */
+    const flush = () => new Promise((resolve) => { setImmediate(resolve); });
 
-    const res = {};
-    await PasswordController.forgot({ body: { email: 'save@example.com' } }, res);
+    test('should answer while the token save is still pending', async () => {
+      mockGetBrut.mockResolvedValueOnce(knownUser);
+      mockUpdate.mockImplementationOnce(never);
+      const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
 
-    expect(responses.error).toHaveBeenCalledWith(res, undefined, undefined, 'error');
-    expect(mockErrorFn.mock.results[0].value).toHaveBeenCalledWith(saveErr);
-    expect(mockSendMail).not.toHaveBeenCalled();
+      PasswordController.forgot({ body: { email: knownUser.email } }, {});
+      await flush();
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1);
+      expect(mockSuccessFn).toHaveBeenCalledWith({}, UNIFORM_MSG);
+      expect(mockSuccessFn.mock.invocationCallOrder[0]).toBeLessThan(mockUpdate.mock.invocationCallOrder[0]);
+    });
+
+    test('should answer while the mail is still being sent', async () => {
+      mockGetBrut.mockResolvedValueOnce(knownUser);
+      mockUpdate.mockResolvedValueOnce(knownUser);
+      mockSendMail.mockImplementationOnce(never);
+      const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
+
+      PasswordController.forgot({ body: { email: knownUser.email } }, {});
+      await flush();
+
+      expect(mockSendMail).toHaveBeenCalledTimes(1);
+      expect(mockSuccessFn).toHaveBeenCalledWith({}, UNIFORM_MSG);
+    });
+
+    test('should log a token-save failure and send no mail', async () => {
+      mockGetBrut.mockResolvedValueOnce(knownUser);
+      mockUpdate.mockRejectedValueOnce(new Error('write conflict'));
+      const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
+      const { default: logger } = await import('../../../lib/services/logger.js');
+
+      await PasswordController.forgot({ body: { email: knownUser.email } }, {});
+
+      expect(mockSuccessFn).toHaveBeenCalledWith({}, UNIFORM_MSG);
+      expect(mockErrorFn).not.toHaveBeenCalled();
+      expect(mockSendMail).not.toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith('auth.password.forgot: reset mail failed', expect.objectContaining({ message: 'write conflict' }));
+    });
+
+    test('should log a mail failure', async () => {
+      mockGetBrut.mockResolvedValueOnce(knownUser);
+      mockUpdate.mockResolvedValueOnce(knownUser);
+      mockSendMail.mockRejectedValueOnce(new Error('mail down'));
+      const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
+      const { default: logger } = await import('../../../lib/services/logger.js');
+
+      await PasswordController.forgot({ body: { email: knownUser.email } }, {});
+
+      expect(logger.error).toHaveBeenCalledWith('auth.password.forgot: reset mail failed', expect.objectContaining({ message: 'mail down' }));
+    });
   });
 });

@@ -12,7 +12,7 @@ import UserService from '../../users/services/users.service.js';
 
 // Precomputed valid bcrypt hash (cost=10, 60 chars), compared when there is no stored
 // password (no account, or an account that signs in with OAuth only), so that every
-// sign-in runs one full compare. Mirrors the forgot-password dummy compare.
+// sign-in runs one full compare.
 const DUMMY_PASSWORD_HASH = '$2b$10$wotSb2xPb8VF8lpBkulk0.e2xvYvDedhjMyuG/7w3GdPl1vdvogY2';
 
 /**

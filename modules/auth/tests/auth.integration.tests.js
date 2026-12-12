@@ -28,6 +28,21 @@ describe('Auth integration tests:', () => {
   let _user;
   let _userEdited;
 
+  /**
+   * @desc Read a user once the reset token is saved: POST /api/auth/forgot
+   *   answers first and saves the token in the background.
+   * @param {string} email - The account email
+   * @returns {Promise<Object>} The full user document
+   */
+  const getUserWithResetToken = async (email) => {
+    for (let i = 0; i < 100; i += 1) {
+      const found = await UserService.getBrut({ email });
+      if (found?.resetPasswordToken) return found;
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+    }
+    throw new Error('reset token not saved');
+  };
+
   //  init
   beforeAll(async () => {
     try {
@@ -466,9 +481,7 @@ describe('Auth integration tests:', () => {
       }
 
       try {
-        const result = await UserService.getBrut({
-          email: user.email,
-        });
+        const result = await getUserWithResetToken(user.email);
         expect(typeof result).toBe('object');
         expect(result.resetPasswordToken).toBeDefined();
         expect(result.resetPasswordExpires).toBeDefined();
@@ -495,9 +508,7 @@ describe('Auth integration tests:', () => {
       }
 
       try {
-        const result = await UserService.getBrut({
-          email: user.email,
-        });
+        const result = await getUserWithResetToken(user.email);
         expect(typeof result).toBe('object');
         expect(result.resetPasswordToken).toBeDefined();
         expect(result.resetPasswordExpires).toBeDefined();
@@ -532,9 +543,7 @@ describe('Auth integration tests:', () => {
       }
 
       try {
-        const result = await UserService.getBrut({
-          email: user.email,
-        });
+        const result = await getUserWithResetToken(user.email);
         expect(typeof result).toBe('object');
         expect(result.resetPasswordToken).toBeDefined();
         expect(result.resetPasswordExpires).toBeDefined();
@@ -1464,7 +1473,7 @@ describe('Auth integration tests:', () => {
       // Fetch the token directly via UserService
       let resetToken;
       try {
-        const userWithToken = await UserService.getBrut({ email: credentials[0].email });
+        const userWithToken = await getUserWithResetToken(credentials[0].email);
         resetToken = userWithToken.resetPasswordToken;
         expect(resetToken).toBeDefined();
       } catch (err) {
@@ -1495,7 +1504,7 @@ describe('Auth integration tests:', () => {
       // Fetch the token directly via UserService
       let resetToken;
       try {
-        const userWithToken = await UserService.getBrut({ email: credentials[0].email });
+        const userWithToken = await getUserWithResetToken(credentials[0].email);
         resetToken = userWithToken.resetPasswordToken;
         expect(resetToken).toBeDefined();
       } catch (err) {
@@ -1522,7 +1531,7 @@ describe('Auth integration tests:', () => {
       await readToken(`TOKEN=${earlier}`).expect(200); // no date yet: nothing changes
 
       await agent.post('/api/auth/forgot').send({ email: credentials[0].email }).expect(200);
-      const { resetPasswordToken } = await UserService.getBrut({ id });
+      const { resetPasswordToken } = await getUserWithResetToken(credentials[0].email);
       const result = await agent.post('/api/auth/reset').send({ token: resetPasswordToken, newPassword: 'NewP@ss!Word123' }).expect(200);
 
       expect((await UserService.getBrut({ id })).passwordChangedAt).toBeInstanceOf(Date);
