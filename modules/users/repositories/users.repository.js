@@ -134,6 +134,30 @@ const consumeEmailVerificationToken = (token) => {
 };
 
 /**
+ * @desc Count a sign-in attempt and, when it reaches `maxAttempts`, lock the account,
+ *       in one atomic update. Only an account that is not locked matches. After an
+ *       expired lock the count starts again at 1.
+ * @param {String} id - The user ID
+ * @param {Object} options
+ * @param {number} options.maxAttempts - attempt that locks the account
+ * @param {Date} options.lockUntil - end of the lock set by that attempt
+ * @returns {Promise<Object|null>} the updated user document, or null when the account is locked
+ */
+const countSigninAttempt = (id, { maxAttempts, lockUntil }) =>
+  User.findOneAndUpdate(
+    { _id: id, $or: [{ lockUntil: null }, { lockUntil: { $lte: new Date() } }] },
+    [
+      {
+        $set: {
+          failedLoginAttempts: { $cond: [{ $gt: ['$lockUntil', null] }, 1, { $add: [{ $ifNull: ['$failedLoginAttempts', 0] }, 1] }] },
+        },
+      },
+      { $set: { lockUntil: { $cond: [{ $gte: ['$failedLoginAttempts', maxAttempts] }, lockUntil, null] } } },
+    ],
+    { returnDocument: 'after', updatePipeline: true },
+  ).exec();
+
+/**
  * @desc Save an account-mail token, only when the current one does not expire after
  *       `unlessExpiresAfter`. Check and write are one findOneAndUpdate, so requests that
  *       arrive together save one token.
@@ -324,6 +348,7 @@ export default {
   search,
   update,
   consumeEmailVerificationToken,
+  countSigninAttempt,
   issueMailToken,
   setMailTokenExpiry,
   setEmailPreference,

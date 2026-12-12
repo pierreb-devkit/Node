@@ -130,6 +130,21 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Sign-in counts an attempt in one database update (2026-12-12)
+
+- `AuthService.authenticate()` counts the attempt and sets the lock in one update, before it compares the password. A successful sign-in resets both, as before. Responses, limits and stored fields are unchanged: no config change, no migration.
+- Attempts in progress count towards `auth.lockout.maxAttempts`; beyond it the answer is 423.
+- `AuthService.checkLockout(user)` only checks the lock. It no longer writes when the lock has expired: the next sign-in attempt restarts the count.
+- `AuthService.recordFailedAttempt()` is removed.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. Code that calls `AuthService.recordFailedAttempt(user)` calls `UserService.countSigninAttempt(id, { maxAttempts, lockUntil })` before it compares the password, and `AuthService.recordSuccessfulLogin(user)` after a match.
+3. A test that mocks `UserService` and calls `AuthService.authenticate()` adds `countSigninAttempt` to its mock.
+
+---
+
 ## Failed sign-in throws code UNAUTHORIZED instead of SERVICE_ERROR (2026-12-03)
 
 - `modules/auth/services/auth.service.js` `authenticate()`: an unknown email and a wrong password now both throw `AppError` with `code: 'UNAUTHORIZED'` (was `SERVICE_ERROR`). Message, status 401 and the timing-equalising dummy compare are unchanged.

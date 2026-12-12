@@ -206,6 +206,15 @@ const update = async (user, body, option) => {
 const consumeEmailVerificationToken = (token) => UserRepository.consumeEmailVerificationToken(token);
 
 /**
+ * @desc Atomically count a sign-in attempt and lock the account when it reaches the
+ *       limit (see UserRepository.countSigninAttempt).
+ * @param {String} id - The user ID
+ * @param {{maxAttempts: number, lockUntil: Date}} options - the limit and the end of the lock
+ * @returns {Promise<Object|null>} full user document, or null when the account is locked
+ */
+const countSigninAttempt = (id, options) => UserRepository.countSigninAttempt(id, options);
+
+/**
  * @desc Send a product email (onboarding series / announcement) to one user,
  * respecting their per-kind opt-out (#4162). Mirrors the existing
  * `mailer.sendMail` contract (template/subject/params/from/replyTo) and adds
@@ -577,6 +586,7 @@ export default {
   getBrut,
   update,
   consumeEmailVerificationToken,
+  countSigninAttempt,
   issueMailToken,
   releaseMailToken,
   sendProductMail,

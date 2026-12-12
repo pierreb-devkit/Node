@@ -9,8 +9,9 @@ import { jest } from '@jest/globals';
  */
 const mockGetBrut = jest.fn();
 const mockUpdateById = jest.fn().mockResolvedValue({});
+const mockCountSigninAttempt = jest.fn().mockResolvedValue({});
 jest.unstable_mockModule('../../users/services/users.service.js', () => ({
-  default: { getBrut: mockGetBrut, updateById: mockUpdateById },
+  default: { getBrut: mockGetBrut, updateById: mockUpdateById, countSigninAttempt: mockCountSigninAttempt },
 }));
 
 const mockBcryptCompare = jest.fn();
@@ -126,8 +127,6 @@ describe('Auth service unit tests:', () => {
 
     test('should throw when password does not match', async () => {
       mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', password: 'hashed', save: jest.fn() });
-      // recordFailedAttempt re-reads user via getBrut after atomic $inc
-      mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', failedLoginAttempts: 1 });
       mockBcryptCompare.mockResolvedValueOnce(false);
       await expect(AuthService.authenticate('a@b.com', 'wrong')).rejects.toMatchObject({
         message: 'invalid user or password.',
@@ -138,13 +137,36 @@ describe('Auth service unit tests:', () => {
 
     test.each([[''], [undefined]])('should take the same failed path for an account without a password (%p)', async (password) => {
       mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', provider: 'google', password });
-      mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', failedLoginAttempts: 1 });
       // An account without a password never signs in here, whatever the compare answers.
       mockBcryptCompare.mockResolvedValueOnce(true);
       await expect(AuthService.authenticate('a@b.com', 'pass')).rejects.toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
       expect(mockBcryptCompare).toHaveBeenCalledTimes(1);
       expect(mockBcryptCompare).toHaveBeenCalledWith('pass', expect.stringMatching(/^\$2[aby]\$\d{2}\$.{53}$/));
-      expect(mockUpdateById).toHaveBeenCalledWith('1', { $inc: { failedLoginAttempts: 1 } });
+      expect(mockCountSigninAttempt).toHaveBeenCalledWith('1', { maxAttempts: 5, lockUntil: expect.any(Date) });
+    });
+
+    test('should read maxAttempts as a number when it comes from an env var', async () => {
+      const { default: config } = await import('../../../config/index.js');
+      config.auth = { lockout: { maxAttempts: '3' } };
+      try {
+        mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', password: 'hashed' });
+        mockBcryptCompare.mockResolvedValueOnce(false);
+        await expect(AuthService.authenticate('a@b.com', 'wrong')).rejects.toMatchObject({ status: 401 });
+        expect(mockCountSigninAttempt).toHaveBeenCalledWith('1', { maxAttempts: 3, lockUntil: expect.any(Date) });
+      } finally {
+        delete config.auth;
+      }
+    });
+
+    test('should answer ACCOUNT_LOCKED without a compare when the attempt is not counted', async () => {
+      mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', password: 'hashed', lockUntil: null });
+      mockCountSigninAttempt.mockResolvedValueOnce(null);
+      await expect(AuthService.authenticate('a@b.com', 'plain')).rejects.toMatchObject({
+        status: 423,
+        code: 'ACCOUNT_LOCKED',
+        description: 'Account is locked. Try again in 30 minute(s).',
+      });
+      expect(mockBcryptCompare).not.toHaveBeenCalled();
     });
   });
 
