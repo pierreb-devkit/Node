@@ -468,6 +468,15 @@ describe('Attribution (signup) unit tests:', () => {
       done();
     });
 
+    test('should drop a client-sent provider instead of rejecting the signup', (done) => {
+      ['local', 'google', 42].forEach((provider) => {
+        const result = schema.SignupUser.safeParse({ email: 'a@b.com', provider });
+        expect(result.error).toBeFalsy();
+        expect(result.data).not.toHaveProperty('provider');
+      });
+      done();
+    });
+
     test('should reject a signup whose attribution carries an unknown key', (done) => {
       const result = schema.SignupUser.safeParse({ email: 'a@b.com', attribution: { evilKey: 'nope' } });
       expect(result.error).toBeDefined();
