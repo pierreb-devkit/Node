@@ -5,13 +5,13 @@
  * Security regression guard:
  *   - Must return a UNIFORM response for both known and unknown emails (anti-enumeration, #3722).
  *   - Must answer before the token save and the mail, which run in the background.
- *   - Mail-send failure must NOT re-introduce an enumeration oracle (#3722 follow-up).
+ *   - A failed mail must give the same answer too (#3722 follow-up).
  */
 import { jest, describe, test, expect, beforeEach } from '@jest/globals';
 
 const UNIFORM_MSG = 'If that email exists, a reset link has been sent.';
 
-describe('auth.password.controller.forgot — account enumeration + timing oracle (#3722):', () => {
+describe('auth.password.controller.forgot — same answer for every email (#3722):', () => {
   let mockGetBrut;
   let mockUpdate;
   let mockSendMail;
