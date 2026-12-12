@@ -144,9 +144,9 @@ describe('Organizations member-add E2E tests:', () => {
           .query({ email: emailB })
           .expect(200);
         expect(searchRes.body.message).toBe('user lookup');
-        expect(searchRes.body.data).not.toBeNull();
-        expect(searchRes.body.data.id).toBe(userB.id);
-        expect(searchRes.body.data.email).toBe(emailB);
+        expect(searchRes.body.data).toEqual({ id: userB.id, email: emailB });
+        // The `api` rate-limit profile is mounted on this route.
+        expect(searchRes.headers['ratelimit-limit']).toBeDefined();
       } catch (err) {
         console.log(err);
         expect(err).toBeFalsy();
@@ -156,13 +156,15 @@ describe('Organizations member-add E2E tests:', () => {
       try {
         const addRes = await agentA
           .post(`/api/organizations/${orgA._id}/members`)
-          .send({ userId: userB.id, role: 'member' })
+          .send({ email: emailB, role: 'member' })
           .expect(200);
         expect(addRes.body.message).toBe('membership invitation created');
         membershipId = addRes.body.data._id;
         expect(membershipId).toBeDefined();
         expect(addRes.body.data.status).toBe('pending');
         expect(addRes.body.data.source).toBe('owner_add');
+        expect(addRes.body.data.userId).toEqual({ _id: userB.id, email: emailB });
+        expect(addRes.headers['ratelimit-limit']).toBeDefined();
       } catch (err) {
         console.log(err);
         expect(err).toBeFalsy();
@@ -177,6 +179,17 @@ describe('Organizations member-add E2E tests:', () => {
         expect(rowB).toBeDefined();
         expect(rowB.status).toBe('pending');
         expect(rowB.source).toBe('owner_add');
+        // Not accepted yet: the organization sees the id and email only.
+        expect(rowB.userId).toEqual({ _id: userB.id, email: emailB });
+        // ...and cannot find the row by a name it does not show.
+        const byName = await agentA.get(`/api/organizations/${orgA._id}/members`).query({ search: 'MemberAddB' }).expect(200);
+        expect(byName.body.data).toEqual([]);
+        const byEmail = await agentA.get(`/api/organizations/${orgA._id}/members`).query({ search: emailB }).expect(200);
+        expect(byEmail.body.data.map((m) => m._id)).toEqual([membershipId]);
+        // A role update on the pending row answers the same reduced row.
+        const roleRes = await agentA.put(`/api/organizations/${orgA._id}/members/${membershipId}`).send({ role: 'member' }).expect(200);
+        expect(roleRes.body.data.status).toBe('pending');
+        expect(roleRes.body.data.userId).toEqual({ _id: userB.id, email: emailB });
         const rowA = listRes.body.data.find((m) => m.userId?.email === emailA);
         expect(rowA).toBeDefined();
         expect(rowA.status).toBe('active');
@@ -219,6 +232,8 @@ describe('Organizations member-add E2E tests:', () => {
           .expect(200);
         expect(promoteRes.body.message).toBe('membership updated');
         expect(promoteRes.body.data.role).toBe('admin');
+        // Accepted: the profile shows.
+        expect(promoteRes.body.data.userId.firstName).toBe('MemberAddB');
       } catch (err) {
         console.log(err);
         expect(err).toBeFalsy();

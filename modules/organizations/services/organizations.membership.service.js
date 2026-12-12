@@ -38,6 +38,23 @@ const joinRequestSourceFilter = {
 };
 
 /**
+ * @function toMemberRow
+ * @description What an organization sees of a membership. A PENDING owner_add has not been
+ *   accepted yet, so its user is reduced to the id and the email the inviter typed; the
+ *   profile shows once they accept. Every other row is returned as is.
+ * @param {Object} membership - The membership, user populated.
+ * @returns {Object} The membership, or a plain copy of it with the reduced user.
+ */
+const toMemberRow = (membership) => {
+  const isPendingOwnerAdd = membership?.status === MEMBERSHIP_STATUSES.PENDING
+    && membership.source === PENDING_SOURCES.OWNER_ADD;
+  if (!isPendingOwnerAdd || !membership.userId?._id) return membership;
+  const { _id, email } = membership.userId;
+  const row = typeof membership.toJSON === 'function' ? membership.toJSON() : membership;
+  return { ...row, userId: { _id, email } };
+};
+
+/**
  * @function validateLastOwnerProtection
  * @description Throws if there is only one active owner left in the organization.
  * @param {String} organizationId - The ID of the organization to check.
@@ -62,7 +79,8 @@ const validateLastOwnerProtection = async (organizationId) => {
  *   can SEE (and cancel via DELETE /members/:memberId) an invite they created.
  *   Pending join_requests stay OUT: they have their own approval surface
  *   (listPending) and must never look like members. Rows carry status + source
- *   so callers can render the pending state.
+ *   so callers can render the pending state. A pending row shows its user by email
+ *   only (toMemberRow), so `search` matches it by email only too.
  * @param {String} organizationId - The ID of the organization.
  * @param {String} [search] - Optional search string to filter by user name/email.
  * @param {Number} [page] - Optional page number for pagination.
@@ -70,18 +88,16 @@ const validateLastOwnerProtection = async (organizationId) => {
  * @returns {Promise<Array>} A promise that resolves to the list of memberships.
  */
 const list = async (organizationId, search, page, perPage) => {
-  const filter = {
-    organizationId,
-    $or: [
-      { status: MEMBERSHIP_STATUSES.ACTIVE },
-      { status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD },
-    ],
-  };
+  const active = { status: MEMBERSHIP_STATUSES.ACTIVE };
+  const pendingOwnerAdd = { status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD };
   if (search) {
     const matchingUsers = await UserService.searchByNameOrEmail(search);
-    filter.userId = { $in: matchingUsers.map((u) => u._id) };
+    const term = search.toLowerCase();
+    active.userId = { $in: matchingUsers.map((u) => u._id) };
+    pendingOwnerAdd.userId = { $in: matchingUsers.filter((u) => u.email?.toLowerCase().includes(term)).map((u) => u._id) };
   }
-  return MembershipRepository.list(filter, page, perPage);
+  const memberships = await MembershipRepository.list({ organizationId, $or: [active, pendingOwnerAdd] }, page, perPage);
+  return memberships.map(toMemberRow);
 };
 
 /**
@@ -159,7 +175,7 @@ const updateRole = async (membership, role) => {
     await validateLastOwnerProtection(orgId);
   }
   membership.role = role;
-  return MembershipRepository.update(membership);
+  return toMemberRow(await MembershipRepository.update(membership));
 };
 
 /**
@@ -363,17 +379,16 @@ const rejectRequest = async (membership) => {
  *   form emails are stored under (the CI-unique-email index), so this is an exact
  *   match on the canonical value, NOT a byte-for-byte raw-string match.
  *   GDPR/privacy: exact-match only (no fuzzy name enumeration of the user
- *   directory). Returns minimal identity (id, displayName, email) for a match, or
- *   null. Authorization (owner/admin-only) is enforced at the controller.
+ *   directory). Returns the id and email only for a match (no name before the person
+ *   accepts), or null. Authorization (owner/admin-only) is enforced at the controller.
  * @param {String} email - The email to look up (matched lowercased/trimmed).
- * @returns {Promise<{id: String, displayName: String, email: String}|null>} The matched user or null.
+ * @returns {Promise<{id: String, email: String}|null>} The matched user or null.
  */
 const findUserByExactEmail = async (email) => {
   const user = await UserService.findByEmail(email);
   if (!user) return null;
   return {
     id: String(user._id || user.id),
-    displayName: [user.firstName, user.lastName].filter(Boolean).join(' '),
     email: user.email,
   };
 };
@@ -397,7 +412,7 @@ const findUserByExactEmail = async (email) => {
  * @param {String} userId - The user being invited.
  * @param {String} [role] - The role to grant on acceptance (defaults to MEMBER).
  * @param {String} [addedBy] - The id of the owner/admin performing the add (provenance).
- * @returns {Promise<Object>} The created PENDING owner_add membership. When the
+ * @returns {Promise<Object>} The created PENDING owner_add membership (toMemberRow). When the
  *   mailer is configured, also notifies the invited user by email (invitation
  *   wording — the membership awaits THEIR acceptance) with a link to their
  *   organizations page. Fire-and-forget: a mail failure never fails the add.
@@ -455,7 +470,7 @@ const addMember = async (organizationId, userId, role, addedBy) => {
     }
   }
 
-  return membership;
+  return toMemberRow(membership);
 };
 
 /**

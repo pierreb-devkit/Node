@@ -4,6 +4,21 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Members are added by email, a pending row shows the email (2026-12-12)
+
+- `POST /api/organizations/:organizationId/members` accepts `email` as well as `userId` (`email` wins when both are sent; an unknown email answers 404).
+- `GET /api/organizations/:organizationId/members/search` answers `{ id, email }`: `displayName` is gone. `id` stays for now; clients should move to adding by `email`.
+- A pending `owner_add` row (members list, add and role-update responses) carries `userId: { _id, email }` only, and the list search matches it by email only. The full profile shows once the person accepts.
+- Both member routes above now use the `api` rate-limit profile. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` on the Vue project first (it works with both API versions), then on the Node project.
+2. A client that reads `displayName` from the lookup, or a name on a pending row, shows the email instead.
+3. A project whose `rateLimit.api` cap is very low should check that it leaves room for adding a team.
+
+---
+
 ## Users carry the date of their last password change (2026-12-11)
 
 - New optional user field `passwordChangedAt`, set by the server when a password is reset or changed. A session token issued before that date is no longer accepted. A user without the date sees no change, so no migration and nobody is signed out at deploy.
