@@ -804,6 +804,14 @@ describe('Auth integration tests:', () => {
         expect(res.headers['set-cookie'].some((c) => c.startsWith('OAUTH_STATE=;'))).toBe(true);
       });
 
+      test('Apple: an error posted in the form body goes to the error page', async () => {
+        const { cookie, state } = await start('apple');
+        const res = await request(app).post('/api/auth/apple/callback').type('form').set('Cookie', cookie).send({ error: 'user_cancelled_authorize', state }).expect(302);
+        const target = new URL(res.headers.location);
+        expect(target.pathname).toBe('/token');
+        expect(JSON.parse(target.searchParams.get('error')).errorCode).toBe('user_cancelled_authorize');
+      });
+
       test('Apple: the form POST callback accepts the state from the body', async () => {
         const { setCookie, cookie, state } = await start('apple');
         expect(setCookie).toMatch(/HttpOnly; Secure; SameSite=None$/);

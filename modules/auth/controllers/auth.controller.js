@@ -667,6 +667,12 @@ const oauthCallback = async (req, res, next) => {
     );
   }
   res.clearCookie('OAUTH_STATE', oauthStateCookieOptions(strategy));
+  // Apple posts its errors in the form body, where the strategy does not look for them.
+  if (typeof req.body?.error === 'string') {
+    const err = { code: req.body.error };
+    logOAuthCallbackFailure(strategy, err);
+    return oauthErrorRedirect(res, err, 'oAuth error');
+  }
   // The identity is always derived server-side from the provider's response via
   // passport.authenticate(). The part that was previously unsafe was trusting a
   // client-asserted identity from the request body (email, key, value) with no
