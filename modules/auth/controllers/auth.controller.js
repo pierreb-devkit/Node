@@ -843,20 +843,21 @@ const verifyEmail = async (req, res) => {
  * @returns {Promise<void>} Sends JSON response confirming the email was resent or an error
  */
 const resendVerification = async (req, res) => {
+  const verificationToken = crypto.randomBytes(20).toString('hex');
   try {
     const user = await UserService.getBrut({ id: req.user.id });
     if (!user || !user.email) return responses.error(res, 400, 'Bad Request', 'User not found')();
     if (user.emailVerified) return responses.error(res, 400, 'Bad Request', 'Email is already verified')();
     if (!isMailerConfigured()) return responses.error(res, 400, 'Bad Request', 'Mail service is not configured')();
 
-    const verificationToken = crypto.randomBytes(20).toString('hex');
-    await UserService.update(user, {
-      emailVerificationToken: verificationToken,
-      emailVerificationExpires: Date.now() + 24 * 3600000, // 24 hours
-    }, 'recover');
-    const mail = await sendVerificationEmail(user, verificationToken);
+    const issued = await UserService.issueMailToken(user.id, 'emailVerification', verificationToken);
+    if (!issued) return responses.success(res, 'A verification email was sent a moment ago')({ status: true });
+    const mail = await sendVerificationEmail(issued, verificationToken);
     const acceptedCount = Array.isArray(mail?.accepted) ? mail.accepted.length : 0;
-    if (!acceptedCount) return responses.error(res, 400, 'Bad Request', 'Failure sending email')();
+    if (!acceptedCount) {
+      await UserService.releaseMailToken(user.id, 'emailVerification', verificationToken);
+      return responses.error(res, 400, 'Bad Request', 'Failure sending email')();
+    }
     return responses.success(res, 'Verification email sent')({ status: true });
   } catch (err) {
     // #3966 hardening: sendVerificationEmail (mailer.sendMail) now propagates a
@@ -869,6 +870,7 @@ const resendVerification = async (req, res) => {
       message: err?.message,
       stack: err?.stack,
     });
+    await UserService.releaseMailToken(req.user?.id, 'emailVerification', verificationToken);
     responses.error(res, 500, undefined, 'Failed to send the email, please try again.')(err);
   }
 };

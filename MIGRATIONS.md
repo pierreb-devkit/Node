@@ -28,6 +28,20 @@ Breaking changes and upgrade notes for downstream projects.
 1. Run `/update-stack` to pull the change.
 2. A project that verifies the session token itself, outside the `jwt` passport strategy, calls `AuthService.isSessionCurrent(user, payload)` there too.
 
+## The same account mail is not sent twice in a row (2026-12-12)
+
+- `POST /api/auth/forgot` and `POST /api/auth/resend-verification` send no new mail, and keep the current link, when the previous mail of that kind left less than 5 minutes ago. Both still answer 200. A mail that failed does not count.
+- The send time is read from `resetPasswordExpires` / `emailVerificationExpires` minus their lifetime (1 hour / 24 hours). No new field, no config, no migration.
+- Changing the account email, when a mailer is configured, resets the pending account-mail links.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project that writes those two expiry fields itself keeps the same lifetimes.
+3. A test that mocks `users.service.js` and covers these mails adds `issueMailToken` and `releaseMailToken` to its mock.
+
+---
+
 ## Forgot password answers first, then sends the mail (2026-12-12)
 
 - `POST /api/auth/forgot` answers right after it looks the account up; saving the token and sending the mail follow in the background. The 200 body is unchanged. A failed save is now logged (`auth.password.forgot: reset mail failed`) instead of answered as an error, like a failed mail already was. No stored shape change, no migration.

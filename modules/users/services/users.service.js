@@ -32,6 +32,13 @@ import { EmailKind } from '../models/users.emailPreferences.schema.js';
  */
 const normalizeEmail = (email) => (typeof email === 'string' ? email.toLowerCase().trim() : null);
 
+// Account-mail tokens, by field prefix: how long each one stays valid. The send time is
+// read back as expiry minus lifetime, so every writer of these fields uses the same value
+// (the signup service writes `emailVerification` too).
+const MAIL_TOKEN_LIFETIMES = { resetPassword: 3600000, emailVerification: 24 * 3600000 };
+// A new account mail of the same kind waits this long after the previous one.
+const MAIL_COOLDOWN = 5 * 60000;
+
 /**
  * @desc Function to get all users in db
  * @param {String} search
@@ -98,6 +105,35 @@ const getBrut = async (user) => {
 };
 
 /**
+ * @desc Save the token of an account mail about to be sent, unless the previous mail of
+ *   the same kind left less than MAIL_COOLDOWN ago: its link then stays the valid one.
+ * @param {String} id - The user id
+ * @param {'resetPassword'|'emailVerification'} kind - Which mail
+ * @param {String} token - The token the mail carries
+ * @returns {Promise<Object|null>} the full user document to mail, or null when no mail is due
+ */
+const issueMailToken = (id, kind, token) => {
+  const expires = Date.now() + MAIL_TOKEN_LIFETIMES[kind];
+  return UserRepository.issueMailToken(id, kind, token, new Date(expires), new Date(expires - MAIL_COOLDOWN));
+};
+
+/**
+ * @desc After a failed account mail, let the next request send one at once. The token
+ *   keeps working in case the mail left anyway. Never rejects: a failure is logged.
+ * @param {String} id - The user id
+ * @param {'resetPassword'|'emailVerification'} kind - Which mail
+ * @param {String} token - The token the failed mail carried
+ * @returns {Promise<void>}
+ */
+const releaseMailToken = async (id, kind, token) => {
+  try {
+    await UserRepository.setMailTokenExpiry(id, kind, token, new Date(Date.now() + MAIL_TOKEN_LIFETIMES[kind] - MAIL_COOLDOWN));
+  } catch (err) {
+    logger.warn('users.releaseMailToken failed', { kind, message: err?.message, stack: err?.stack });
+  }
+};
+
+/**
  * @desc Function to ask repository to update a user
  * @param {Object} user - original user document
  * @param {Object} body - fields to update
@@ -127,7 +163,10 @@ const update = async (user, body, option) => {
       verificationToken = crypto.randomBytes(20).toString('hex');
       user.emailVerified = false;
       user.emailVerificationToken = verificationToken;
-      user.emailVerificationExpires = Date.now() + 24 * 3600000; // 24 hours
+      user.emailVerificationExpires = Date.now() + MAIL_TOKEN_LIFETIMES.emailVerification;
+      // A reset link belongs to the address it was sent to; the new one can ask for its own at once.
+      user.resetPasswordToken = null;
+      user.resetPasswordExpires = null;
     }
   }
 
@@ -145,7 +184,10 @@ const update = async (user, body, option) => {
         displayName: [result.firstName, result.lastName].filter(Boolean).join(' '),
         url: `${getBaseUrl()}/verify-email?token=${verificationToken}`,
       },
-    }).catch((err) => logger.warn('users.update: email-change verification email failed', { message: err?.message, stack: err?.stack }));
+    }).catch((err) => {
+      logger.warn('users.update: email-change verification email failed', { message: err?.message, stack: err?.stack });
+      return releaseMailToken(result.id, 'emailVerification', verificationToken);
+    });
   }
 
   return removeSensitive(result);
@@ -545,6 +587,8 @@ export default {
   update,
   consumeEmailVerificationToken,
   countSigninAttempt,
+  issueMailToken,
+  releaseMailToken,
   sendProductMail,
   announce,
   setEmailPreference,

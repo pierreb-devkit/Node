@@ -13,7 +13,8 @@ const UNIFORM_MSG = 'If that email exists, a reset link has been sent.';
 
 describe('auth.password.controller.forgot — same answer for every email (#3722):', () => {
   let mockGetBrut;
-  let mockUpdate;
+  let mockIssueMailToken;
+  let mockReleaseMailToken;
   let mockSendMail;
   let mockBcryptCompare;
   let mockErrorFn;
@@ -23,7 +24,8 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
     jest.resetModules();
 
     mockGetBrut = jest.fn();
-    mockUpdate = jest.fn();
+    mockIssueMailToken = jest.fn();
+    mockReleaseMailToken = jest.fn().mockResolvedValue(undefined);
     mockSendMail = jest.fn();
     mockBcryptCompare = jest.fn().mockResolvedValue(false);
     mockErrorFn = jest.fn().mockReturnValue(jest.fn());
@@ -34,7 +36,7 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
     }));
 
     jest.unstable_mockModule('../../../modules/users/services/users.service.js', () => ({
-      default: { getBrut: mockGetBrut, update: mockUpdate },
+      default: { getBrut: mockGetBrut, issueMailToken: mockIssueMailToken, releaseMailToken: mockReleaseMailToken },
     }));
 
     jest.unstable_mockModule('../../../modules/auth/services/auth.service.js', () => ({
@@ -110,7 +112,7 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
       resetPasswordToken: 'tok123',
     };
     mockGetBrut.mockResolvedValueOnce(knownUser);
-    mockUpdate.mockResolvedValueOnce({ ...knownUser, resetPasswordToken: 'tok123', resetPasswordExpires: Date.now() + 3600000 });
+    mockIssueMailToken.mockResolvedValueOnce({ ...knownUser, resetPasswordToken: 'tok123', resetPasswordExpires: Date.now() + 3600000 });
     mockSendMail.mockResolvedValueOnce({ accepted: ['known@example.com'] });
 
     const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
@@ -166,7 +168,7 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
       resetPasswordToken: 'tok456',
     };
     mockGetBrut.mockResolvedValueOnce(knownUser);
-    mockUpdate.mockResolvedValueOnce({ ...knownUser, resetPasswordToken: 'tok456', resetPasswordExpires: Date.now() + 3600000 });
+    mockIssueMailToken.mockResolvedValueOnce({ ...knownUser, resetPasswordToken: 'tok456', resetPasswordExpires: Date.now() + 3600000 });
     // Simulate sendMail throwing (SMTP down, network error, etc.)
     mockSendMail.mockRejectedValueOnce(new Error('ECONNREFUSED: cannot connect to SMTP server'));
 
@@ -194,7 +196,7 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
       resetPasswordToken: 'tok789',
     };
     mockGetBrut.mockResolvedValueOnce(knownUser);
-    mockUpdate.mockResolvedValueOnce({ ...knownUser, resetPasswordToken: 'tok789', resetPasswordExpires: Date.now() + 3600000 });
+    mockIssueMailToken.mockResolvedValueOnce({ ...knownUser, resetPasswordToken: 'tok789', resetPasswordExpires: Date.now() + 3600000 });
     // Simulate sendMail returning a result without .accepted
     mockSendMail.mockResolvedValueOnce({ rejected: ['notaccepted@example.com'] });
 
@@ -225,7 +227,7 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
     expect(responses.error).toHaveBeenCalledWith(res, undefined, undefined, 'error');
     expect(mockErrorFn.mock.results[0].value).toHaveBeenCalledWith(dbErr);
     expect(responses.success).not.toHaveBeenCalled();
-    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockIssueMailToken).not.toHaveBeenCalled();
   });
 
   describe('answers first, then does the account work', () => {
@@ -240,20 +242,20 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
 
     test('should answer while the token save is still pending', async () => {
       mockGetBrut.mockResolvedValueOnce(knownUser);
-      mockUpdate.mockImplementationOnce(never);
+      mockIssueMailToken.mockImplementationOnce(never);
       const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
 
       PasswordController.forgot({ body: { email: knownUser.email } }, {});
       await flush();
 
-      expect(mockUpdate).toHaveBeenCalledTimes(1);
+      expect(mockIssueMailToken).toHaveBeenCalledTimes(1);
       expect(mockSuccessFn).toHaveBeenCalledWith({}, UNIFORM_MSG);
-      expect(mockSuccessFn.mock.invocationCallOrder[0]).toBeLessThan(mockUpdate.mock.invocationCallOrder[0]);
+      expect(mockSuccessFn.mock.invocationCallOrder[0]).toBeLessThan(mockIssueMailToken.mock.invocationCallOrder[0]);
     });
 
     test('should answer while the mail is still being sent', async () => {
       mockGetBrut.mockResolvedValueOnce(knownUser);
-      mockUpdate.mockResolvedValueOnce(knownUser);
+      mockIssueMailToken.mockResolvedValueOnce(knownUser);
       mockSendMail.mockImplementationOnce(never);
       const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
 
@@ -266,7 +268,7 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
 
     test('should log a token-save failure and send no mail', async () => {
       mockGetBrut.mockResolvedValueOnce(knownUser);
-      mockUpdate.mockRejectedValueOnce(new Error('write conflict'));
+      mockIssueMailToken.mockRejectedValueOnce(new Error('write conflict'));
       const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
       const { default: logger } = await import('../../../lib/services/logger.js');
 
@@ -280,7 +282,7 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
 
     test('should log a mail failure', async () => {
       mockGetBrut.mockResolvedValueOnce(knownUser);
-      mockUpdate.mockResolvedValueOnce(knownUser);
+      mockIssueMailToken.mockResolvedValueOnce(knownUser);
       mockSendMail.mockRejectedValueOnce(new Error('mail down'));
       const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
       const { default: logger } = await import('../../../lib/services/logger.js');
@@ -288,6 +290,20 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
       await PasswordController.forgot({ body: { email: knownUser.email } }, {});
 
       expect(logger.error).toHaveBeenCalledWith('auth.password.forgot: reset mail failed', expect.objectContaining({ message: 'mail down' }));
+      const [, , token] = mockIssueMailToken.mock.calls[0];
+      expect(mockReleaseMailToken).toHaveBeenCalledWith(knownUser.id, 'resetPassword', token);
+    });
+
+    test('should give the same answer and send no mail when one just left', async () => {
+      mockGetBrut.mockResolvedValueOnce(knownUser);
+      mockIssueMailToken.mockResolvedValueOnce(null);
+      const { default: PasswordController } = await import('../controllers/auth.password.controller.js');
+
+      await PasswordController.forgot({ body: { email: knownUser.email } }, {});
+
+      expect(mockSuccessFn).toHaveBeenCalledWith({}, UNIFORM_MSG);
+      expect(mockSendMail).not.toHaveBeenCalled();
+      expect(mockReleaseMailToken).not.toHaveBeenCalled();
     });
   });
 });
