@@ -61,7 +61,7 @@ const checkLockout = async (user) => {
  * @throws {AppError} 423 ACCOUNT_LOCKED when no attempt is left
  */
 const countAttempt = async (user) => {
-  const maxAttempts = config.auth?.lockout?.maxAttempts ?? 5;
+  const maxAttempts = Number(config.auth?.lockout?.maxAttempts ?? 5); // a string when it comes from an env var
   const lockMinutes = config.auth?.lockout?.lockDuration ?? 30;
   const lockUntil = new Date(Date.now() + lockMinutes * 60 * 1000);
   const counted = await UserService.countSigninAttempt(user._id, { maxAttempts, lockUntil });

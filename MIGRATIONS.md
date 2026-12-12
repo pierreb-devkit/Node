@@ -7,7 +7,7 @@ Breaking changes and upgrade notes for downstream projects.
 ## Sign-in counts an attempt in one database update (2026-12-12)
 
 - `AuthService.authenticate()` counts the attempt and sets the lock in one update, before it compares the password. A successful sign-in resets both, as before. Responses, limits and stored fields are unchanged: no config change, no migration.
-- An attempt counts while it is still running: when more than `auth.lockout.maxAttempts` sign-ins of one account arrive at the same moment, the extra ones answer 423 even with the right password.
+- Attempts in progress count towards `auth.lockout.maxAttempts`; beyond it the answer is 423.
 - `AuthService.checkLockout(user)` only checks the lock. It no longer writes when the lock has expired: the next sign-in attempt restarts the count.
 - `AuthService.recordFailedAttempt()` is removed.
 

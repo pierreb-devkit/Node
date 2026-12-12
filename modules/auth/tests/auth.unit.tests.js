@@ -145,6 +145,19 @@ describe('Auth service unit tests:', () => {
       expect(mockCountSigninAttempt).toHaveBeenCalledWith('1', { maxAttempts: 5, lockUntil: expect.any(Date) });
     });
 
+    test('should read maxAttempts as a number when it comes from an env var', async () => {
+      const { default: config } = await import('../../../config/index.js');
+      config.auth = { lockout: { maxAttempts: '3' } };
+      try {
+        mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', password: 'hashed' });
+        mockBcryptCompare.mockResolvedValueOnce(false);
+        await expect(AuthService.authenticate('a@b.com', 'wrong')).rejects.toMatchObject({ status: 401 });
+        expect(mockCountSigninAttempt).toHaveBeenCalledWith('1', { maxAttempts: 3, lockUntil: expect.any(Date) });
+      } finally {
+        delete config.auth;
+      }
+    });
+
     test('should answer ACCOUNT_LOCKED without a compare when the attempt is not counted', async () => {
       mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', password: 'hashed', lockUntil: null });
       mockCountSigninAttempt.mockResolvedValueOnce(null);
