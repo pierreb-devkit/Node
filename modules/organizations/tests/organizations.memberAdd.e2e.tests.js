@@ -186,6 +186,10 @@ describe('Organizations member-add E2E tests:', () => {
         expect(byName.body.data).toEqual([]);
         const byEmail = await agentA.get(`/api/organizations/${orgA._id}/members`).query({ search: emailB }).expect(200);
         expect(byEmail.body.data.map((m) => m._id)).toEqual([membershipId]);
+        // A role update on the pending row answers the same reduced row.
+        const roleRes = await agentA.put(`/api/organizations/${orgA._id}/members/${membershipId}`).send({ role: 'member' }).expect(200);
+        expect(roleRes.body.data.status).toBe('pending');
+        expect(roleRes.body.data.userId).toEqual({ _id: userB.id, email: emailB });
         const rowA = listRes.body.data.find((m) => m.userId?.email === emailA);
         expect(rowA).toBeDefined();
         expect(rowA.status).toBe('active');
