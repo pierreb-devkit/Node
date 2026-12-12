@@ -13,6 +13,17 @@ Breaking changes and upgrade notes for downstream projects.
 1. Run `/update-stack` to pull the change.
 2. A project that verifies the session token itself, outside the `jwt` passport strategy, calls `AuthService.isSessionCurrent(user, payload)` there too.
 
+## Forgot password answers first, then sends the mail (2026-12-12)
+
+- `POST /api/auth/forgot` answers right after it looks the account up; saving the token and sending the mail follow in the background. The 200 body is unchanged. A failed save is now logged (`auth.password.forgot: reset mail failed`) instead of answered as an error, like a failed mail already was. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A test that calls `/api/auth/forgot` then reads `resetPasswordToken` from the database must wait for it to be saved (see `getUserWithResetToken` in `modules/auth/tests/auth.integration.tests.js`).
+
+---
+
 ## The image route caps the size of the images it decodes (2026-12-11)
 
 - `GET /api/uploads/images/:imageName` answers 422 for a stored image larger than `config.uploads.sharp.limitInputPixels` (width x height, default 25 000 000).
