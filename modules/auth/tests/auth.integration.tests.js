@@ -415,11 +415,9 @@ describe('Auth integration tests:', () => {
     });
 
     test('forgot password request for non-local provider should return uniform 200 (no provider enumeration)', async () => {
-      _userEdited.provider = 'facebook';
-
       try {
-        const result = await agent.post('/api/auth/signup').send(_userEdited).expect(200);
-        userEdited = result.body.user;
+        userEdited = await UserService.create({ ..._userEdited, provider: 'facebook' });
+        expect(userEdited.provider).toBe('facebook');
       } catch (err) {
         console.log(err);
         expect(err).toBeFalsy();
@@ -437,6 +435,8 @@ describe('Auth integration tests:', () => {
         // Must NOT reveal the OAuth provider name
         expect(JSON.stringify(result.body)).not.toContain('facebook');
         expect(JSON.stringify(result.body)).not.toContain('signed up using');
+        const stored = await UserService.getBrut({ email: userEdited.email });
+        expect(stored.resetPasswordToken).toBeFalsy();
       } catch (err) {
         console.log(err);
         expect(err).toBeFalsy();
