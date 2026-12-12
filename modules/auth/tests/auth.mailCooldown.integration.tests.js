@@ -176,6 +176,25 @@ describe('Account mails leave once in a row:', () => {
     expect(sent('verify-email')).toHaveLength(3);
   });
 
+  test('verification: should send again right after one the mail server refused', async () => {
+    await moveBack('emailVerificationExpires', 6 * MINUTE);
+    sendMail.mockResolvedValueOnce({ accepted: [] });
+    await agent.post('/api/auth/resend-verification').expect(400);
+
+    await resend();
+
+    expect(sent('verify-email')).toHaveLength(3);
+  });
+
+  test('verification: should still answer when a failed mail cannot be recorded', async () => {
+    await moveBack('emailVerificationExpires', 6 * MINUTE);
+    const UserRepository = (await import(path.resolve('./modules/users/repositories/users.repository.js'))).default;
+    jest.spyOn(UserRepository, 'setMailTokenExpiry').mockRejectedValueOnce(new Error('db down'));
+    sendMail.mockRejectedValueOnce(new Error('mail down'));
+
+    await agent.post('/api/auth/resend-verification').expect(500);
+  });
+
   test('verification: should mail an address changed right after signup, even when the first try fails', async () => {
     sendMail.mockRejectedValueOnce(new Error('mail down'));
     await agent.put('/api/users').send({ email: emails[1] }).expect(200);
