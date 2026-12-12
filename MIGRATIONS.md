@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## `sign.in` is read once for every sign-in route (2026-12-12)
+
+- `config.sign.in: false` now also covers the OAuth routes (`/api/auth/:strategy` and its callback). They redirect to the front `/token` page with `errorCode: 'SIGNIN_DISABLED'`. `POST /api/auth/signin` keeps the same 404 answer, now sent before the credentials are read.
+- OAuth does not know in advance whether an account exists, so with `sign.in: false` creating an account through Google or Apple is off too, for an invited user as well. Local signup (with or without an invitation), password reset, password change and sessions already open work as before.
+- `sign.in: true` (the default): no change.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A project with its own sign-in route adds `auth.requireSigninEnabled` before the handler. A direct call to the `signin` controller no longer reads the switch itself.
+
+---
+
 ## Users carry the date of their last password change (2026-12-11)
 
 - New optional user field `passwordChangedAt`, set by the server when a password is reset or changed. A session token issued before that date is no longer accepted. A user without the date sees no change, so no migration and nobody is signed out at deploy.

@@ -290,6 +290,47 @@ describe('Auth integration tests:', () => {
       config.sign.in = true;
     });
 
+    test('should answer signin before reading the credentials when sign.in is off', async () => {
+      const authenticateSpy = jest.spyOn(passport, 'authenticate');
+      config.sign.in = false;
+      try {
+        const result = await agent.post('/api/auth/signin').send({ email: credentials[0].email, password: 'another-password' }).expect(404);
+        expect(result.body.description).toBe('Login is currently deactivated');
+        expect(authenticateSpy).not.toHaveBeenCalled();
+      } finally {
+        config.sign.in = true;
+        authenticateSpy.mockRestore();
+      }
+    });
+
+    test.each([
+      ['get', '/api/auth/google'],
+      ['get', '/api/auth/google/callback?code=abc'],
+      ['post', '/api/auth/apple/callback'],
+    ])('should redirect %s %s to the error page when sign.in is off', async (method, url) => {
+      const strategySpy = jest.spyOn(passport, '_strategy').mockReturnValue({});
+      const authenticateSpy = jest
+        .spyOn(passport, 'authenticate')
+        .mockImplementation((_strategy, options) => (req, res) => (typeof options === 'function' ? options(null, { id: 'mock-user' }) : res.sendStatus(200)));
+      config.sign.in = false;
+      try {
+        const result = await request(app)[method](url).expect(302);
+        const target = new URL(result.headers.location);
+        expect(target.pathname).toBe('/token');
+        expect(JSON.parse(target.searchParams.get('error'))).toMatchObject({
+          message: 'Signin error',
+          errorCode: 'SIGNIN_DISABLED',
+          description: 'Login is currently deactivated',
+        });
+        expect(result.headers['set-cookie']).toBeUndefined();
+        expect(authenticateSpy).not.toHaveBeenCalled();
+      } finally {
+        config.sign.in = true;
+        authenticateSpy.mockRestore();
+        strategySpy.mockRestore();
+      }
+    });
+
     test('should reject login when email is incorrect', async () => {
       try {
         const result = await agent

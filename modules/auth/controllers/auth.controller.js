@@ -87,6 +87,22 @@ const signup = async (req, res) => {
 };
 
 /**
+ * @desc Middleware shared by every sign-in route (local and OAuth): lets the request
+ * through only when `config.sign.in` is on. Signin answers a 404 JSON; the OAuth routes
+ * are browser navigations, so they go to the front `/token` error page instead.
+ * @param {Object} req - Express request object
+ * @param {Object} res - Express response object
+ * @param {Function} next - Express next middleware function
+ * @returns {void} Calls next when sign-in is on, answers the request otherwise
+ */
+const requireSigninEnabled = (req, res, next) => {
+  if (config.sign.in) return next();
+  const description = 'Login is currently deactivated';
+  if (req.params.strategy) return oauthErrorRedirect(res, { code: 'SIGNIN_DISABLED', description }, 'Signin error');
+  return responses.error(res, 404, 'Signin error', description)();
+};
+
+/**
  * @desc Middleware that runs passport local authentication and intercepts account-locked errors
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
@@ -122,7 +138,6 @@ const signinAuthenticate = (req, res, next) => {
  * @param {Object} res - Express response object
  */
 const signin = async (req, res) => {
-  if (!config.sign.in) return responses.error(res, 404, 'Signin error', 'Login is currently deactivated')();
   const user = req.user;
 
   // Auto-set currentOrganization if missing but active memberships exist
@@ -860,6 +875,7 @@ const resendVerification = async (req, res) => {
 
 export default {
   signup,
+  requireSigninEnabled,
   signinAuthenticate,
   signin,
   signout,

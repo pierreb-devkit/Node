@@ -51,7 +51,7 @@ export default (app) => {
   // output, so any field on the schema is client-writable — using SignupUser limits that
   // write surface to the safe client-settable fields and rejects server-owned keys.
   app.route('/api/auth/signup').post(authLimiter, model.isValid(UsersSchema.SignupUser), auth.signup);
-  app.route('/api/auth/signin').post(authLimiter, auth.signinAuthenticate, auth.signin);
+  app.route('/api/auth/signin').post(authLimiter, auth.requireSigninEnabled, auth.signinAuthenticate, auth.signin);
   // Signout: intentionally no JWT middleware — must clear the cookie even if the
   // token is expired/invalid/missing so the client cannot get silently re-logged in.
   app.route('/api/auth/signout').post(authLimiter, auth.signout);
@@ -68,7 +68,7 @@ export default (app) => {
   app.route('/api/auth/token').get(passport.authenticate('jwt', { session: false }), auth.token);
 
   // Setting the oauth routes
-  app.route('/api/auth/:strategy').get(authLimiter, auth.oauthCall);
-  app.route('/api/auth/:strategy/callback').get(authLimiter, auth.oauthCallback);
-  app.route('/api/auth/:strategy/callback').post(authLimiter, auth.oauthCallback); // specific for apple call back
+  app.route('/api/auth/:strategy').get(authLimiter, auth.requireSigninEnabled, auth.oauthCall);
+  app.route('/api/auth/:strategy/callback').get(authLimiter, auth.requireSigninEnabled, auth.oauthCallback);
+  app.route('/api/auth/:strategy/callback').post(authLimiter, auth.requireSigninEnabled, auth.oauthCallback); // specific for apple call back
 };
