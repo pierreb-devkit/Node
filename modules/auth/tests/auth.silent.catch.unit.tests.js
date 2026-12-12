@@ -34,6 +34,7 @@ describe('auth.controller silent-catch error logging:', () => {
           }),
           getBrut: jest.fn().mockResolvedValue({ id: 'u1' }),
           update: jest.fn().mockResolvedValue({}),
+          releaseMailToken: jest.fn().mockResolvedValue(undefined),
           remove: jest.fn(),
           count: jest.fn().mockResolvedValue(0),
         },
@@ -709,7 +710,8 @@ describe('auth.controller resendVerification mail-transport failure hardening (#
       default: {
         create: jest.fn(),
         getBrut: jest.fn().mockResolvedValue({ id: 'u1', email: 'x@y.com', emailVerified: false }),
-        update: jest.fn().mockResolvedValue({}),
+        issueMailToken: jest.fn().mockResolvedValue({ id: 'u1', email: 'x@y.com', emailVerified: false }),
+        releaseMailToken: jest.fn().mockResolvedValue(undefined),
         remove: jest.fn(),
         count: jest.fn().mockResolvedValue(0),
       },

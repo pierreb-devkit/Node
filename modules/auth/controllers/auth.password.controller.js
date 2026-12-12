@@ -1,6 +1,7 @@
 /**
  * Module dependencies
  */
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 import AuthService from '../services/auth.service.js';
@@ -41,26 +42,24 @@ const forgot = async (req, res) => {
   if (!user || user.provider !== 'local') return;
 
   // Local account: save the token and send the reset mail in the background.
+  const token = crypto.randomBytes(32).toString('hex');
+  const { id } = user;
   try {
-    const edit = {
-      resetPasswordToken: jwt.sign({ exp: Date.now() + 3600000 }, config.jwt.secret, { algorithm: 'HS256' }),
-      resetPasswordExpires: Date.now() + 3600000,
-    };
-    user = await UserService.update(user, edit, 'recover');
+    user = await UserService.issueMailToken(id, 'resetPassword', token);
+    if (!user) return; // a reset mail just left, its link still works
     const mail = await mails.sendMail({
       template: 'reset-password-email',
       to: user.email,
       subject: 'Password Reset',
       params: {
         displayName: [user.firstName, user.lastName].filter(Boolean).join(' '),
-        url: `${getBaseUrl()}/reset?token=${user.resetPasswordToken}`,
+        url: `${getBaseUrl()}/reset?token=${token}`,
       },
     });
-    if (!mail || !mail.accepted) {
-      logger.error('auth.password.forgot: mail not accepted', { email: user.email });
-    }
+    if (!mail?.accepted?.length) throw new Error('mail not accepted');
   } catch (err) {
-    logger.error('auth.password.forgot: reset mail failed', { message: err?.message, stack: err?.stack });
+    logger.error('auth.password.forgot: reset mail failed', { userId: id, message: err?.message, stack: err?.stack });
+    await UserService.releaseMailToken(id, 'resetPassword', token);
   }
 };
 

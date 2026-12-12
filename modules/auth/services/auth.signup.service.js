@@ -297,7 +297,10 @@ const signup = async (req) => {
         emailVerificationExpires: Date.now() + 24 * 3600000, // 24 hours
       }, 'recover');
       // Send verification email (best-effort, do not block signup)
-      sendVerificationEmail(user, verificationToken).catch((err) => logger.warn('auth.signup: verification email failed', { message: err?.message, stack: err?.stack }));
+      sendVerificationEmail(user, verificationToken).catch((err) => {
+        logger.warn('auth.signup: verification email failed', { message: err?.message, stack: err?.stack });
+        return UserService.releaseMailToken(user.id, 'emailVerification', verificationToken);
+      });
     } else if (!invite) {
       // No mailer configured — auto-verify so dev/test are not blocked.
       // E6: do NOT auto-verify an INVITE-created account even with the mailer off.
