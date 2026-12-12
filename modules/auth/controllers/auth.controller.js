@@ -632,9 +632,8 @@ const logOAuthCallbackFailure = (strategy, errArg) => {
     logger.warn(`OAuth callback failed (${strategy}): no user returned`, { strategy });
     return;
   }
-  // `code` can come straight from the provider redirect (`?error=…`):
-  // bound it so a crafted value can't forge a
-  // log line or explode the tracker's grouping. The raw value stays in props.
+  // `code` can come straight from the provider redirect (`?error=…`): keep it short
+  // and plain in the message. The raw value stays in props.
   const code = String(errArg.code || errArg.name || 'UNKNOWN')
     .slice(0, 64)
     .replace(/[^\w.-]/g, '_');
