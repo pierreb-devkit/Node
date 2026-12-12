@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken';
 import UserService from '../../users/services/users.service.js';
 import Eligibility from '../services/auth.eligibility.js';
 import { computeSignupCapacity } from '../services/auth.signupCapacity.js';
+import { createOAuthState, isOAuthStateValid } from '../services/auth.oauthState.js';
 import SignupService, { isMailerConfigured, sendVerificationEmail } from '../services/auth.signup.service.js';
 import config from '../../../config/index.js';
 import model from '../../../lib/middlewares/model.js';
@@ -295,6 +296,17 @@ const ALLOWED_PROVIDER_KEYS = new Set(['sub', 'id', 'email']);
 const isEnabledOAuthProvider = (strategy) => ALLOWED_PROVIDERS.has(strategy) && Boolean(passport._strategy(strategy));
 
 /**
+ * @desc Options of the `OAUTH_STATE` cookie. Not `tokenCookieOptions`: the browser comes
+ * back from the provider's site, where a `strict` cookie is not sent. Google returns
+ * with a GET redirect (`lax`); Apple returns with a form POST, which needs `none`, and
+ * browsers accept `none` only together with `secure`.
+ * @param {string} strategy - OAuth strategy name (req.params.strategy)
+ * @returns {{ httpOnly: boolean, secure: boolean, sameSite: string }} cookie options
+ */
+const oauthStateCookieOptions = (strategy) =>
+  strategy === 'apple' ? { httpOnly: true, secure: true, sameSite: 'none' } : { httpOnly: true, secure: config.cookie.secure, sameSite: 'lax' };
+
+/**
  * @desc Endpoint for oautCall
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
@@ -305,8 +317,10 @@ const oauthCall = (req, res, next) => {
   if (!isEnabledOAuthProvider(strategy)) {
     return next(new AppError('oAuth, unsupported provider', { status: 404, code: 'OAUTH_PROVIDER_NOT_FOUND' }));
   }
+  const { nonce, state } = createOAuthState();
+  res.cookie('OAUTH_STATE', nonce, { ...oauthStateCookieOptions(strategy), maxAge: 10 * 60 * 1000 });
   // session: false — stateless JWT stack, no express-session middleware is mounted.
-  return passport.authenticate(strategy, { session: false })(req, res, next);
+  return passport.authenticate(strategy, { session: false, state })(req, res, next);
 };
 
 /**
@@ -618,9 +632,8 @@ const logOAuthCallbackFailure = (strategy, errArg) => {
     logger.warn(`OAuth callback failed (${strategy}): no user returned`, { strategy });
     return;
   }
-  // `code` can come straight from the provider redirect (`?error=…`, sent by
-  // anyone before any state check): bound it so a crafted value can't forge a
-  // log line or explode the tracker's grouping. The raw value stays in props.
+  // `code` can come straight from the provider redirect (`?error=…`): keep it short
+  // and plain in the message. The raw value stays in props.
   const code = String(errArg.code || errArg.name || 'UNKNOWN')
     .slice(0, 64)
     .replace(/[^\w.-]/g, '_');
@@ -643,6 +656,22 @@ const oauthCallback = async (req, res, next) => {
   const strategy = req.params.strategy;
   if (!isEnabledOAuthProvider(strategy)) {
     return next(new AppError('oAuth, unsupported provider', { status: 404, code: 'OAUTH_PROVIDER_NOT_FOUND' }));
+  }
+  // The state set by oauthCall comes back in the query (Google) or the form body (Apple).
+  if (!isOAuthStateValid(req.cookies?.OAUTH_STATE, req.query?.state ?? req.body?.state)) {
+    logger.warn(`OAuth callback failed (${strategy}): OAUTH_STATE_INVALID`, { strategy });
+    return oauthErrorRedirect(
+      res,
+      { code: 'OAUTH_STATE_INVALID', description: 'This sign-in request has expired. Please try again.' },
+      'oAuth error',
+    );
+  }
+  res.clearCookie('OAUTH_STATE', oauthStateCookieOptions(strategy));
+  // Apple posts its errors in the form body, where the strategy does not look for them.
+  if (typeof req.body?.error === 'string') {
+    const err = { name: 'AuthorizationError', code: req.body.error };
+    logOAuthCallbackFailure(strategy, err);
+    return oauthErrorRedirect(res, err, 'oAuth error');
   }
   // The identity is always derived server-side from the provider's response via
   // passport.authenticate(). The part that was previously unsafe was trusting a

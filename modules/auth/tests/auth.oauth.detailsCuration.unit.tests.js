@@ -15,6 +15,7 @@ import { setupAuthControllerMocks } from './fixtures/auth-controller.mock-setup.
 // without re-mocking it — so `loadController` must win that race explicitly on
 // every call, not rely on "just don't mock it".
 import RealAppError from '../../../lib/helpers/AppError.js';
+import { oauthStateRequest } from './fixtures/oauth-state.js';
 
 /**
  * Unit tests — issue #4059 and its review follow-up. Proven here by
@@ -288,8 +289,8 @@ describe('oauthCallback / oauthErrorRedirect — production gate on curated deta
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const redirectCalls = [];
-    const req = { params: { strategy: 'google' }, body: {} };
-    const res = { cookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
+    const res = { cookie() { return this; }, clearCookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
     await AuthController.oauthCallback(req, res, () => {});
 
     const parsed = new URL(redirectCalls[0].url);
@@ -341,8 +342,8 @@ describe('oauthCallback / oauthErrorRedirect — production gate on curated deta
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const redirectCalls = [];
-    const req = { params: { strategy: 'google' }, body: {} };
-    const res = { cookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
+    const res = { cookie() { return this; }, clearCookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
     await AuthController.oauthCallback(req, res, () => {});
 
     const parsed = new URL(redirectCalls[0].url);
@@ -364,8 +365,8 @@ describe('oauthCallback / oauthErrorRedirect — production gate on curated deta
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const redirectCalls = [];
-    const req = { params: { strategy: 'google' }, body: {} };
-    const res = { cookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest() };
+    const res = { cookie() { return this; }, clearCookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
     await AuthController.oauthCallback(req, res, () => {});
 
     const parsed = new URL(redirectCalls[0].url);
@@ -415,8 +416,8 @@ describe('checkOAuthUserProfile → oauthCallback → oauthErrorRedirect — the
     mockPassport._strategy.mockReturnValue({});
     mockPassport.authenticate.mockImplementationOnce((strategy, callback) => () => callback(caught, null));
     const redirectCalls = [];
-    const req = { params: { strategy: 'google' }, body: {} };
-    const res = { cookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
+    const req = { params: { strategy: 'google' }, body: {}, ...oauthStateRequest('test-secret') };
+    const res = { cookie() { return this; }, clearCookie() { return this; }, redirect(code, url) { redirectCalls.push({ code, url }); } };
     await AuthController.oauthCallback(req, res, () => {});
 
     const parsed = new URL(redirectCalls[0].url);

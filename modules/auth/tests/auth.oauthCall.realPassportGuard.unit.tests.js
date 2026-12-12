@@ -48,12 +48,12 @@ describe('auth.controller oauthCall — isEnabledOAuthProvider against a REAL pa
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = { params: { strategy: 'google' } };
-    const res = {};
+    const res = { cookie: jest.fn() };
     const next = jest.fn();
 
     AuthController.oauthCall(req, res, next);
 
-    expect(passport.authenticate).toHaveBeenCalledWith('google', { session: false });
+    expect(passport.authenticate).toHaveBeenCalledWith('google', { session: false, state: expect.any(String) });
     expect(authenticateMiddleware).toHaveBeenCalledWith(req, res, next);
     expect(next).not.toHaveBeenCalled();
   });
