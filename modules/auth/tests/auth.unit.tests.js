@@ -135,6 +135,17 @@ describe('Auth service unit tests:', () => {
         code: 'UNAUTHORIZED',
       });
     });
+
+    test.each([[''], [undefined]])('should take the same failed path for an account without a password (%p)', async (password) => {
+      mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', provider: 'google', password });
+      mockGetBrut.mockResolvedValueOnce({ _id: '1', email: 'a@b.com', failedLoginAttempts: 1 });
+      // An account without a password never signs in here, whatever the compare answers.
+      mockBcryptCompare.mockResolvedValueOnce(true);
+      await expect(AuthService.authenticate('a@b.com', 'pass')).rejects.toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
+      expect(mockBcryptCompare).toHaveBeenCalledTimes(1);
+      expect(mockBcryptCompare).toHaveBeenCalledWith('pass', expect.stringMatching(/^\$2[aby]\$\d{2}\$.{53}$/));
+      expect(mockUpdateById).toHaveBeenCalledWith('1', { $inc: { failedLoginAttempts: 1 } });
+    });
   });
 
   // ---------------------------------------------------------------------------
