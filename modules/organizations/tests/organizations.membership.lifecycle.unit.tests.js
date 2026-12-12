@@ -260,13 +260,36 @@ describe('Membership owner_add lifecycle unit tests:', () => {
 
     test('search still narrows by matched userIds on top of the $or filter', async () => {
       mockList.mockResolvedValue([]);
-      mockSearchByNameOrEmail.mockResolvedValue([{ _id: 'u7' }]);
+      mockSearchByNameOrEmail.mockResolvedValue([
+        { _id: 'u7', email: 'Ada@example.com' },
+        { _id: 'u8', email: 'other@example.com' }, // matched by name
+      ]);
 
       await MembershipService.list(ORG, 'ada');
 
       const filter = mockList.mock.calls[0][0];
-      expect(filter.userId).toEqual({ $in: ['u7'] });
-      expect(filter.$or).toBeDefined();
+      expect(filter.organizationId).toBe(ORG);
+      // A pending row shows its email only, so only the email can match it.
+      expect(filter.$or).toEqual([
+        { status: MEMBERSHIP_STATUSES.ACTIVE, userId: { $in: ['u7', 'u8'] } },
+        { status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD, userId: { $in: ['u7'] } },
+      ]);
+    });
+
+    test('a pending owner_add row carries the user id and email only, an active row the profile', async () => {
+      const user = { _id: 'u7', email: 'ada@example.com', firstName: 'Ada', lastName: 'Lovelace', lastLoginAt: new Date() };
+      mockList.mockResolvedValue([
+        { _id: 'm1', status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD, userId: user },
+        { _id: 'm2', status: MEMBERSHIP_STATUSES.ACTIVE, source: PENDING_SOURCES.OWNER_ADD, userId: user },
+        { _id: 'm3', status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD, userId: null },
+      ]);
+
+      const [pending, active, orphan] = await MembershipService.list(ORG);
+
+      expect(pending).toMatchObject({ _id: 'm1', status: MEMBERSHIP_STATUSES.PENDING });
+      expect(pending.userId).toEqual({ _id: 'u7', email: 'ada@example.com' });
+      expect(active.userId).toEqual(user);
+      expect(orphan.userId).toBeNull();
     });
   });
 });

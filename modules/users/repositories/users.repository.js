@@ -198,7 +198,7 @@ const searchByNameOrEmail = (search) => {
   const regex = new RegExp(_.escapeRegExp(search), 'i');
   return User.find({
     $or: [{ email: regex }, { firstName: regex }, { lastName: regex }],
-  }).select('_id').exec();
+  }).select('_id email').exec();
 };
 
 /**
