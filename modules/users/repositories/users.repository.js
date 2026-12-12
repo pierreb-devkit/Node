@@ -134,6 +134,35 @@ const consumeEmailVerificationToken = (token) => {
 };
 
 /**
+ * @desc Save an account-mail token, only when the current one does not expire after
+ *       `unlessExpiresAfter`. Check and write are one findOneAndUpdate, so requests that
+ *       arrive together save one token.
+ * @param {String} id - The user id.
+ * @param {'resetPassword'|'emailVerification'} kind - Prefix of the token fields.
+ * @param {String} token - The token to save.
+ * @param {Date} expires - When the token expires.
+ * @param {Date} unlessExpiresAfter - Keep a token that expires after this date.
+ * @returns {Promise<Object|null>} the updated user document, or null when the current token is kept.
+ */
+const issueMailToken = (id, kind, token, expires, unlessExpiresAfter) =>
+  User.findOneAndUpdate(
+    { _id: id, [`${kind}Expires`]: { $not: { $gt: unlessExpiresAfter } } },
+    { [`${kind}Token`]: token, [`${kind}Expires`]: expires },
+    { returnDocument: 'after', runValidators: true },
+  ).exec();
+
+/**
+ * @desc Change the expiry of an account-mail token still held by a user.
+ * @param {String} id - The user id.
+ * @param {'resetPassword'|'emailVerification'} kind - Prefix of the token fields.
+ * @param {String} token - The token.
+ * @param {Date} expires - The new expiry.
+ * @returns {Promise<Object>} the mongoose update result.
+ */
+const setMailTokenExpiry = (id, kind, token, expires) =>
+  User.updateOne({ _id: id, [`${kind}Token`]: token }, { [`${kind}Expires`]: expires }).exec();
+
+/**
  * @desc Atomically set one `emailPreferences` kind for a user (#4162). Used
  * by the public one-click unsubscribe route — the caller has already
  * verified the HMAC token and only needs the write. Tolerant of an
@@ -295,6 +324,8 @@ export default {
   search,
   update,
   consumeEmailVerificationToken,
+  issueMailToken,
+  setMailTokenExpiry,
   setEmailPreference,
   remove,
   stats,
