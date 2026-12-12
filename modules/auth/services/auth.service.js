@@ -10,11 +10,8 @@ import AppError from '../../../lib/helpers/AppError.js';
 import { hashPassword, comparePassword } from '../../../lib/helpers/password.js';
 import UserService from '../../users/services/users.service.js';
 
-// Precomputed valid bcrypt hash (cost=10, 60 chars) used as a constant-work
-// sentinel on the unknown-user login path. Running a real compare against it
-// equalises response timing with the password-mismatch path so the endpoint
-// cannot be used as an account-enumeration oracle. Mirrors the forgot-password
-// dummy-compare pattern.
+// Precomputed valid bcrypt hash (cost=10, 60 chars), compared on the unknown-user
+// login path so it does the same work as the password-mismatch path.
 const DUMMY_PASSWORD_HASH = '$2b$10$wotSb2xPb8VF8lpBkulk0.e2xvYvDedhjMyuG/7w3GdPl1vdvogY2';
 
 /**

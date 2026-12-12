@@ -14,10 +14,11 @@ import logger from '../../../lib/services/logger.js';
 import tokenCookieOptions from '../../../lib/helpers/tokenCookieOptions.js';
 
 /**
- * @desc Endpoint to init password reset mail
+ * @desc Endpoint to init password reset mail. Answers first; the token and the
+ *   mail follow in the background, and a failure there is logged.
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
- * @returns {Promise<void>} Sends a JSON response with reset status.
+ * @returns {Promise<void>} Resolves once the background work is done.
  */
 const forgot = async (req, res) => {
   /**
@@ -35,30 +36,17 @@ const forgot = async (req, res) => {
     return responses.error(res, undefined, undefined, errors.getMessage(err))(err);
   }
 
-  // Unknown email or OAuth user — perform a dummy bcrypt compare to equalise
-  // response timing (anti-timing-oracle). The sentinel is a valid precomputed
-  // bcrypt hash (cost=10, 60 chars) so bcrypt runs the full KDF instead of
-  // short-circuiting on format validation.
-  if (!user || user.provider !== 'local') {
-    await AuthService.comparePassword(
-      'dummy-timing-equaliser',
-      '$2b$10$wotSb2xPb8VF8lpBkulk0.e2xvYvDedhjMyuG/7w3GdPl1vdvogY2',
-    );
-    return uniformSuccess();
-  }
+  // Same answer for every email, before any account work starts.
+  uniformSuccess();
+  if (!user || user.provider !== 'local') return;
 
-  // Known local user — generate token, persist, and send the reset email.
+  // Local account: save the token and send the reset mail in the background.
   try {
     const edit = {
       resetPasswordToken: jwt.sign({ exp: Date.now() + 3600000 }, config.jwt.secret, { algorithm: 'HS256' }),
       resetPasswordExpires: Date.now() + 3600000,
     };
     user = await UserService.update(user, edit, 'recover');
-  } catch (err) {
-    return responses.error(res, undefined, undefined, errors.getMessage(err))(err);
-  }
-
-  try {
     const mail = await mails.sendMail({
       template: 'reset-password-email',
       to: user.email,
@@ -71,10 +59,9 @@ const forgot = async (req, res) => {
     if (!mail || !mail.accepted) {
       logger.error('auth.password.forgot: mail not accepted', { email: user.email });
     }
-  } catch (mailErr) {
-    logger.error('auth.password.forgot: sendMail threw', { message: mailErr?.message, stack: mailErr?.stack });
+  } catch (err) {
+    logger.error('auth.password.forgot: reset mail failed', { message: err?.message, stack: err?.stack });
   }
-  return uniformSuccess();
 };
 
 /**

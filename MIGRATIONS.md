@@ -4,6 +4,17 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Forgot password answers first, then sends the mail (2026-12-12)
+
+- `POST /api/auth/forgot` answers right after it looks the account up; saving the token and sending the mail follow in the background. The 200 body is unchanged. A failed save is now logged (`auth.password.forgot: reset mail failed`) instead of answered as an error, like a failed mail already was. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` to pull the change.
+2. A test that calls `/api/auth/forgot` then reads `resetPasswordToken` from the database must wait for it to be saved (see `getUserWithResetToken` in `modules/auth/tests/auth.integration.tests.js`).
+
+---
+
 ## Users carry the date of their last password change (2026-12-11)
 
 - New optional user field `passwordChangedAt`, set by the server when a password is reset or changed. A session token issued before that date is no longer accepted. A user without the date sees no change, so no migration and nobody is signed out at deploy.
