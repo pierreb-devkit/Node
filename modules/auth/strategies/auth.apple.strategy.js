@@ -42,7 +42,7 @@ const prepare = async (req, accessToken, refreshToken, decodedIdToken, profile, 
   };
   // Save the user OAuth profile
   try {
-    const user = await auth.checkOAuthUserProfile(_profile, 'sub', 'apple');
+    const user = await auth.checkOAuthUserProfile(_profile, 'sub', 'apple', req.cookies?.OAUTH_INVITE);
     return cb(null, user, { created: !!user._isOAuthSignup });
   } catch (err) {
     return cb(err);

@@ -40,9 +40,11 @@ export default async () => {
   // One checker covers both signup methods, discriminated by ctx.oauth:
   //   - local signup: invite resolved by the `?inviteToken=` query (email-pinned),
   //     then atomically CLAIMED (the replay guard).
-  //   - OAuth signup: no token rides the redirect, so the invite is matched on the
-  //     provider-verified email — and ONLY when the provider vouches for it (E7).
-  //     No token to claim; the consumingAt exclusion on the email lookup is the guard.
+  //   - OAuth signup: the invite of the link the person came from (email-pinned), else the
+  //     one sent to the provider-verified email — and ONLY when the provider vouches for
+  //     that email (E7). Never claimed; finalize is the single-use guard. An organization
+  //     invite joins at once only through its link: matched by email alone, it becomes a
+  //     pending membership the person accepts or declines.
   // The throw decision (closed-signup AND no invite ⇒ block) stays in auth.controller
   // (cap + sign.up gate). We RESOLVE the invite, CLAIM it (local), and return it paired
   // with `finalize`/`release` closures (the return-value seam); auth hands that result
@@ -61,16 +63,21 @@ export default async () => {
     // claimed (`InvitationRepository.finalize` does not require `consumingAt`, so it
     // would silently accept an unclaimed token) or leaving a claimed one stuck.
     let claimed = false;
+    // OAuth, organization invite, no link followed: the person never agreed to join.
+    let awaitsConsent = false;
     if (ctx.oauth) {
       // E7: honor an OAuth invite only when the provider verified the email.
       if (ctx.oauth.emailVerifiedByProvider) {
-        invite = await InvitationsService.assertInvitedByEmail({ email: ctx.email });
+        invite = await InvitationsService.assertInvited({ token: ctx.oauth.inviteToken, email: ctx.email });
+        if (!invite) {
+          invite = await InvitationsService.assertInvitedByEmail({ email: ctx.email });
+          awaitsConsent = Boolean(invite?.organizationId);
+        }
       }
       // Open signup: only an ORGANIZATION invite is honored (it carries the org join); a
       // platform invite is presented-but-not-required there, and resolving it would burn it.
       if (invite && ctx.signupOpen && !invite.organizationId) invite = null;
-      // OAuth has no token to claim; the consumingAt exclusion on findValidByEmail
-      // already hides a claimed-but-unfinalized invite. No two-phase claim here —
+      // No two-phase claim here (both lookups already hide a claimed invite) —
       // `claimed` stays false, but auth's OAuth controller path (checkOAuthUserProfile)
       // finalizes unconditionally on a resolved OAuth invite regardless (unaffected by
       // #3981 — on open signup only an organization invite resolves, see above).
@@ -140,11 +147,13 @@ export default async () => {
 
     /**
      * @desc Finalize accepted invite and run referral side-effects (P8a).
-     * Delegates to InvitationsService.accept so auth stays import-free.
+     * Delegates to InvitationsService.accept so auth stays import-free; an organization
+     * invite that awaits consent becomes a pending membership instead.
      * @param {String} userId - the just-created user id
      * @returns {Promise<Object|null>} finalized invitation document, or null if not finalized
      */
-    const finalizeInvite = (userId) => InvitationsService.accept(invite, userId);
+    const finalizeInvite = (userId) =>
+      (awaitsConsent ? InvitationsService.offerMembership(invite, userId) : InvitationsService.accept(invite, userId));
 
     return {
       invite,

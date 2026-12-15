@@ -7,6 +7,7 @@ import InvitationRepository from '../repositories/invitations.repository.js';
 import { DEFAULT_INVITE_EXPIRES_IN_DAYS, STALE_CLAIM_MINUTES } from '../lib/invitations.constants.js';
 import UserService from '../../users/services/users.service.js';
 import OrganizationsCrudService from '../../organizations/services/organizations.crud.service.js';
+import MembershipService from '../../organizations/services/organizations.membership.service.js';
 import { MEMBERSHIP_ROLES } from '../../organizations/lib/organizations.constants.js';
 import invitationEvents from '../lib/invitations.events.js';
 import config from '../../../config/index.js';
@@ -206,7 +207,8 @@ const isUsable = (invite) => {
  * @returns {Promise<Object|null>}
  */
 const findValid = async (token, email) => {
-  if (!token) return null;
+  // The token comes from the request (query, body, cookie): only a string is a token.
+  if (!token || typeof token !== 'string') return null;
   await sweepStaleClaims();
   const invite = await InvitationRepository.findByToken(token);
   if (!isUsable(invite)) return null;
@@ -217,7 +219,7 @@ const findValid = async (token, email) => {
 /**
  * @desc E2 — resolve a valid pending invite by email (no token), applying the SAME
  * validity rules as findValid (incl. the consumingAt exclusion). Used by the OAuth
- * path, which has no token to claim. A claimed-but-unfinalized invite is invisible
+ * path when the person did not come from an invite link. A claimed-but-unfinalized invite is invisible
  * here too — the bypass guard. Lazily sweeps stale claims first.
  * @param {String} email - the (provider-verified) email
  * @returns {Promise<Object|null>} the valid pending invite for this email, or null
@@ -257,7 +259,7 @@ const assertInvited = async ({ token, email } = {}) => {
 
 /**
  * @desc OAuth signup eligibility resolver — resolves a valid pending invite by the
- * provider-verified email (no token rides the OAuth redirect). Delegates to
+ * provider-verified email (the person did not come from an invite link). Delegates to
  * findValidByEmail so it inherits the consumingAt exclusion (E2 bypass guard); the
  * OAuth gate decision (whether to honor it) stays in auth.controller.
  * @param {Object} args
@@ -398,6 +400,21 @@ const accept = async (invite, userId) => {
     logger.warn('invitations: invitation.accepted listener threw', { message: err?.message });
   }
   return result;
+};
+
+/**
+ * @desc Turn an organization invite into a pending membership of the person's new account,
+ * which they accept or decline like any existing account (organizations `addMember`). The
+ * revoke comes first and is atomic: an invite the owner withdrew meanwhile gives nothing.
+ * If the membership then fails, the owner adds the account by email.
+ * @param {Object} invite - the resolved organization invite
+ * @param {String} userId - the just-created user's id
+ * @returns {Promise<Object|null>} the revoked invite, or null when it was no longer pending
+ */
+const offerMembership = async (invite, userId) => {
+  const revoked = await InvitationRepository.revoke(invite.id);
+  if (revoked) await MembershipService.addMember(invite.organizationId, userId, invite.role, invite.invitedBy);
+  return revoked;
 };
 
 /**
@@ -575,6 +592,7 @@ export default {
   claim,
   finalize,
   accept,
+  offerMembership,
   release,
   sweepStaleClaims,
   list,

@@ -52,8 +52,13 @@ current organization = the org. An existing account is added with the organizati
 - The signup gate always CLAIMS an org invite token (two-phase, E2), on closed AND open signup,
   whatever `invitations.userFacing` says; it opens a closed/capped signup and counts against the
   cap. On open signup a lost claim race still downgrades to a plain signup (never blocks it).
-- OAuth resolves the invite by the provider-verified email (E7). On open signup only an org
-  invite is honored there; a platform invite is left untouched, as before.
+- OAuth, from the invite link: `GET /api/auth/:strategy?inviteToken=…` keeps the token in a
+  short-lived cookie (`OAUTH_INVITE`) until the callback; when the provider verifies the invited
+  email, the person joins at once.
+- OAuth, without the link: the invite is matched on the provider-verified email (E7). An org
+  invite is revoked and becomes a PENDING `owner_add` membership (`offerMembership`): the person
+  gets their own workspace and accepts or declines from their organizations page.
+- On open signup OAuth honors only an org invite; a platform invite is left untouched, as before.
 - The join itself happens in organizations' `handleSignupOrganization`, which asks the resolver
   this module registers (`registerSignupMembershipResolver`, `organizations.signup.registry.js`):
   the org invite this user accepted (verifyEmail, OAuth), else the one claimed in flight for their

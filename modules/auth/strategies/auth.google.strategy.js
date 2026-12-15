@@ -13,6 +13,7 @@ const callbackURL = `${config.api.protocol}://${config.api.host}${config.api.por
 
 /**
  * @desc Map Google OAuth callback to user profile and delegate to checkOAuthUserProfile
+ * @param {Object} req - Express request (passReqToCallback)
  * @param {string} accessToken - Google access token
  * @param {string} refreshToken - Google refresh token
  * @param {Object} profile - Google profile object
@@ -20,7 +21,7 @@ const callbackURL = `${config.api.protocol}://${config.api.host}${config.api.por
  *   oauthCallback whether this resolution is a brand-new signup (see auth.controller.js)
  * @returns {Promise<void>}
  */
-const prepare = async (accessToken, refreshToken, profile, cb) => {
+const prepare = async (req, accessToken, refreshToken, profile, cb) => {
   // Set the provider data and include tokens
   const providerData = profile._json;
   providerData.accessToken = accessToken;
@@ -37,7 +38,7 @@ const prepare = async (accessToken, refreshToken, profile, cb) => {
   };
   // Save the user OAuth profile
   try {
-    const user = await auth.checkOAuthUserProfile(_profile, 'sub', 'google');
+    const user = await auth.checkOAuthUserProfile(_profile, 'sub', 'google', req.cookies?.OAUTH_INVITE);
     return cb(null, user, { created: !!user._isOAuthSignup });
   } catch (err) {
     return cb(err);
@@ -58,8 +59,9 @@ export default () => {
           clientSecret: google.clientSecret,
           callbackURL: google.callbackURL ? google.callbackURL : callbackURL,
           scope: ['profile', 'email'],
+          passReqToCallback: true,
         },
-        (a, r, p, cb) => prepare(a, r, p, cb),
+        (req, a, r, p, cb) => prepare(req, a, r, p, cb),
       ),
     );
   }

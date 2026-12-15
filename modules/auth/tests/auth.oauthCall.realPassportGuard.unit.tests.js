@@ -48,7 +48,7 @@ describe('auth.controller oauthCall — isEnabledOAuthProvider against a REAL pa
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = { params: { strategy: 'google' } };
-    const res = { cookie: jest.fn() };
+    const res = { cookie: jest.fn(), clearCookie: jest.fn() };
     const next = jest.fn();
 
     AuthController.oauthCall(req, res, next);
