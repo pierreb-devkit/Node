@@ -56,7 +56,7 @@ current organization = the org. An existing account is added with the organizati
   short-lived cookie (`OAUTH_INVITE`) until the callback; when the provider verifies the invited
   email, the person joins at once.
 - OAuth, without the link: the invite is matched on the provider-verified email (E7). An org
-  invite becomes a PENDING `owner_add` membership and is revoked (`offerMembership`): the person
+  invite is revoked and becomes a PENDING `owner_add` membership (`offerMembership`): the person
   gets their own workspace and accepts or declines from their organizations page.
 - On open signup OAuth honors only an org invite; a platform invite is left untouched, as before.
 - The join itself happens in organizations' `handleSignupOrganization`, which asks the resolver

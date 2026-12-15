@@ -723,18 +723,18 @@ describe('invitations.service token type', () => {
 describe('invitations.service offerMembership', () => {
   const invite = { id: 'i1', organizationId: 'org1', role: 'admin', invitedBy: 'owner1' };
 
-  test('creates the pending membership with the invited role, then revokes the invite', async () => {
-    mockMembershipService.addMember.mockResolvedValue({ status: 'pending' });
+  test('revokes the invite, then creates the pending membership with the invited role', async () => {
     InvitationRepository.revoke.mockResolvedValue({ id: 'i1', status: 'revoked' });
+    mockMembershipService.addMember.mockResolvedValue({ status: 'pending' });
     await expect(InvitationService.offerMembership(invite, 'u1')).resolves.toMatchObject({ status: 'revoked' });
-    expect(mockMembershipService.addMember).toHaveBeenCalledWith('org1', 'u1', 'admin', 'owner1');
     expect(InvitationRepository.revoke).toHaveBeenCalledWith('i1');
+    expect(mockMembershipService.addMember).toHaveBeenCalledWith('org1', 'u1', 'admin', 'owner1');
   });
 
-  test('keeps the invite pending when the membership cannot be created', async () => {
-    InvitationRepository.revoke.mockClear();
-    mockMembershipService.addMember.mockRejectedValue(new Error('db'));
-    await expect(InvitationService.offerMembership(invite, 'u1')).rejects.toThrow('db');
-    expect(InvitationRepository.revoke).not.toHaveBeenCalled();
+  test('an invite that is no longer pending gives no membership', async () => {
+    mockMembershipService.addMember.mockClear();
+    InvitationRepository.revoke.mockResolvedValue(null);
+    await expect(InvitationService.offerMembership(invite, 'u1')).resolves.toBeNull();
+    expect(mockMembershipService.addMember).not.toHaveBeenCalled();
   });
 });

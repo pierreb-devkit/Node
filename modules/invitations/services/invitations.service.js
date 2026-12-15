@@ -219,7 +219,7 @@ const findValid = async (token, email) => {
 /**
  * @desc E2 — resolve a valid pending invite by email (no token), applying the SAME
  * validity rules as findValid (incl. the consumingAt exclusion). Used by the OAuth
- * path, which has no token to claim. A claimed-but-unfinalized invite is invisible
+ * path when the person did not come from an invite link. A claimed-but-unfinalized invite is invisible
  * here too — the bypass guard. Lazily sweeps stale claims first.
  * @param {String} email - the (provider-verified) email
  * @returns {Promise<Object|null>} the valid pending invite for this email, or null
@@ -405,14 +405,16 @@ const accept = async (invite, userId) => {
 /**
  * @desc Turn an organization invite into a pending membership of the person's new account,
  * which they accept or decline like any existing account (organizations `addMember`). The
- * invite is revoked after it, so the organization has one pending row for that person.
+ * revoke comes first and is atomic: an invite the owner withdrew meanwhile gives nothing.
+ * If the membership then fails, the owner adds the account by email.
  * @param {Object} invite - the resolved organization invite
  * @param {String} userId - the just-created user's id
  * @returns {Promise<Object|null>} the revoked invite, or null when it was no longer pending
  */
 const offerMembership = async (invite, userId) => {
-  await MembershipService.addMember(invite.organizationId, userId, invite.role, invite.invitedBy);
-  return InvitationRepository.revoke(invite.id);
+  const revoked = await InvitationRepository.revoke(invite.id);
+  if (revoked) await MembershipService.addMember(invite.organizationId, userId, invite.role, invite.invitedBy);
+  return revoked;
 };
 
 /**

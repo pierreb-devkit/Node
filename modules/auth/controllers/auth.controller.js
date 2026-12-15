@@ -429,8 +429,8 @@ const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
   }
   // 4. No match → create new user
   try {
-    // Same two gates as local signup. OAuth can't carry an invite token through
-    // the redirect, so the invite is matched on the provider's verified email.
+    // Same two gates as local signup. The invite is matched on the provider's verified
+    // email, with or without the token of an invite link.
     // E4: cap via computeSignupCapacity (single source of truth shared with getConfig
     // and the local signup path) — a BLANK cap ('') means UNCAPPED, not 0. The old
     // inline Number('')→0 hard-rejected every OAuth signup while getConfig advertised
@@ -526,9 +526,9 @@ const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
       } catch (finalizeErr) {
         // Best-effort: the account exists and the response is about to succeed —
         // a finalize DB hiccup must not convert a created account into an error.
-        // OAuth never claims, so the invite simply stays pending: the organization
-        // still sees it and can add the account.
-        logger.warn('[oauth] invite finalize failed post-create (invite left pending)', {
+        // OAuth never claims, so there is nothing to release: the organization can
+        // add the account by email.
+        logger.warn('[oauth] invite finalize failed post-create', {
           userId: String(createdUser._id || createdUser.id),
           err: finalizeErr?.message,
           stack: finalizeErr?.stack,

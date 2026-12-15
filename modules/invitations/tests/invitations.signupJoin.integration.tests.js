@@ -543,6 +543,17 @@ describe('Invitations signup join:', () => {
       expect((await MembershipRepository.get(pending._id))).toMatchObject({ role: 'admin', status: 'active' });
     });
 
+    test('without the link, invitation withdrawn while the signup runs → nothing pending', async () => {
+      const inv = await invite('oauthwithdrawn', 'admin');
+      const create = UserService.create;
+      jest.spyOn(UserService, 'create').mockImplementationOnce(async (...args) => {
+        await InvitationRepository.revoke(inv._id);
+        return create(...args);
+      });
+      await oauthSignup('oauthwithdrawn');
+      await expectPersonalWorkspace('oauthwithdrawn');
+    });
+
     test('with the link of another person → no join through it, their invitation is untouched', async () => {
       const other = await invite('oauthother', 'admin');
       const own = await invite('oauthwronglink');
