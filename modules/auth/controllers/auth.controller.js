@@ -526,9 +526,9 @@ const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
       } catch (finalizeErr) {
         // Best-effort: the account exists and the response is about to succeed —
         // a finalize DB hiccup must not convert a created account into an error.
-        // The claim stays stamped and the 15-min lazy sweep releases it; the
-        // invite is reconcilable from its pending state + the account's email.
-        logger.warn('[oauth] invite finalize failed post-create (left to the sweep)', {
+        // OAuth never claims, so the invite simply stays pending: the organization
+        // still sees it and can add the account.
+        logger.warn('[oauth] invite finalize failed post-create (invite left pending)', {
           userId: String(createdUser._id || createdUser.id),
           err: finalizeErr?.message,
           stack: finalizeErr?.stack,

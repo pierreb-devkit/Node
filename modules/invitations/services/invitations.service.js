@@ -207,7 +207,8 @@ const isUsable = (invite) => {
  * @returns {Promise<Object|null>}
  */
 const findValid = async (token, email) => {
-  if (!token) return null;
+  // The token comes from the request (query, body, cookie): only a string is a token.
+  if (!token || typeof token !== 'string') return null;
   await sweepStaleClaims();
   const invite = await InvitationRepository.findByToken(token);
   if (!isUsable(invite)) return null;

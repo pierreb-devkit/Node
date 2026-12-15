@@ -474,13 +474,15 @@ describe('Invitations signup join:', () => {
      * @param {string} key - fixture key (the provider answers this person's verified email)
      * @param {string} [token] - invite token of the link the person came from
      * @param {string} [strategy] - 'google' or 'apple'
+     * @param {string[]} [extraCookies] - cookies the browser adds on the callback
      * @returns {Promise<Object>} supertest response of the callback
      */
-    const oauthSignup = async (key, token, strategy = 'google') => {
+    const oauthSignup = async (key, token, strategy = 'google', extraCookies = []) => {
       userKeys.add(key);
       profile = { key, email: email(key) };
       const begin = await request(app).get(`/api/auth/${strategy}${token ? `?inviteToken=${token}` : ''}`).expect(302);
-      const cookies = begin.headers['set-cookie'].map((c) => c.split(';')[0]);
+      const kept = begin.headers['set-cookie'].map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
+      const cookies = [...kept, ...extraCookies];
       const state = new URL(begin.headers.location).searchParams.get('state');
       const res = strategy === 'apple'
         ? await request(app).post('/api/auth/apple/callback').type('form').set('Cookie', cookies).send({ code: 'abc', state, user: JSON.stringify({ name: { firstName: key, lastName: 'OAuth' }, email: email(key) }) })
@@ -548,6 +550,13 @@ describe('Invitations signup join:', () => {
       await expectOffered('oauthwronglink', 'member');
       expect((await Invitation.findById(other._id)).status).toBe('pending');
       expect((await Invitation.findById(own._id)).status).toBe('revoked');
+    });
+
+    test('with a cookie that is not a token → handled like no link', async () => {
+      const inv = await invite('oauthodd');
+      await oauthSignup('oauthodd', undefined, 'google', [`OAUTH_INVITE=${encodeURIComponent('j:{"$gt":""}')}`]);
+      await expectOffered('oauthodd', 'member');
+      expect((await Invitation.findById(inv._id)).status).toBe('revoked');
     });
 
     test('with the link of a revoked invitation → personal workspace, nothing pending', async () => {

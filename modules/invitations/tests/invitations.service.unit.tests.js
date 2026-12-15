@@ -712,6 +712,14 @@ describe('InvitationService.verify', () => {
   });
 });
 
+describe('invitations.service token type', () => {
+  test.each([[{ $gt: '' }], [['tok']]])('a token that is not a string never reaches the database (%j)', async (token) => {
+    InvitationRepository.findByToken.mockClear();
+    await expect(InvitationService.assertInvited({ token, email: 'a@b.co' })).resolves.toBeNull();
+    expect(InvitationRepository.findByToken).not.toHaveBeenCalled();
+  });
+});
+
 describe('invitations.service offerMembership', () => {
   const invite = { id: 'i1', organizationId: 'org1', role: 'admin', invitedBy: 'owner1' };
 
