@@ -4,6 +4,7 @@
 import request from 'supertest';
 import path from 'path';
 import mongoose from 'mongoose';
+import passport from 'passport';
 
 import { beforeAll, afterAll, beforeEach, afterEach, describe, test, expect, jest } from '@jest/globals';
 import { bootstrap } from '../../../lib/app.js';
@@ -16,7 +17,7 @@ import mails from '../../../lib/helpers/mailer/index.js';
  * A person signing up through an ORGANIZATION invitation joins that organization with the
  * invited role: no personal workspace, no signup grant (no org created by them), current
  * organization = the org. Matrix: local token × {verification off, strict + mailer (join at
- * verifyEmail)}, open vs closed signup, OAuth by provider-verified email, revoked / expired /
+ * verifyEmail)}, open vs closed signup, OAuth with and without the invite link, revoked / expired /
  * already-claimed token, org removed before the join. The platform (no-org) invite is unchanged.
  */
 describe('Invitations signup join:', () => {
@@ -26,8 +27,6 @@ describe('Invitations signup join:', () => {
   let OrganizationsRepository;
   let InvitationsService;
   let InvitationRepository;
-  let OrganizationsService;
-  let AuthController;
   let Invitation;
 
   const password = 'W@os.jsI$Aw3$0m3';
@@ -112,10 +111,8 @@ describe('Invitations signup join:', () => {
     UserService = (await import(path.resolve('./modules/users/services/users.service.js'))).default;
     MembershipRepository = (await import(path.resolve('./modules/organizations/repositories/organizations.membership.repository.js'))).default;
     OrganizationsRepository = (await import(path.resolve('./modules/organizations/repositories/organizations.repository.js'))).default;
-    OrganizationsService = (await import(path.resolve('./modules/organizations/services/organizations.service.js'))).default;
     InvitationsService = (await import(path.resolve('./modules/invitations/services/invitations.service.js'))).default;
     InvitationRepository = (await import(path.resolve('./modules/invitations/repositories/invitations.repository.js'))).default;
-    AuthController = (await import(path.resolve('./modules/auth/controllers/auth.controller.js'))).default;
     Invitation = mongoose.model('Invitation');
 
     config.organizations = { ...savedOrganizations, enabled: true, domainMatching: false, emailVerification: { mode: 'strict' } };
@@ -440,39 +437,124 @@ describe('Invitations signup join:', () => {
     });
   });
 
-  describe('OAuth, by provider-verified email', () => {
+  describe('OAuth, through the provider strategies', () => {
+    const savedOAuth = config.oAuth;
+    let profile;
+
+    beforeAll(async () => {
+      config.oAuth = {
+        ...savedOAuth,
+        google: { clientID: 'id', clientSecret: 'secret' },
+        apple: { clientID: 'id', teamID: 'team', keyID: 'key', callbackURL: 'https://api.example.com/api/auth/apple/callback', privateKeyLocation: '/dev/null' },
+      };
+      for (const name of ['google', 'apple']) {
+        (await import(path.resolve(`./modules/auth/strategies/auth.${name}.strategy.js`))).default();
+      }
+      const google = passport._strategy('google');
+      google._oauth2.getOAuthAccessToken = (_code, _params, cb) => cb(null, 'access', 'refresh', {});
+      google.userProfile = (_token, done) => done(null, {
+        name: { givenName: profile.key, familyName: 'OAuth' },
+        emails: [{ value: profile.email }],
+        _json: { sub: `sjoin-${profile.key}-${suffix}`, email: profile.email, email_verified: true },
+      });
+      const apple = passport._strategy('apple');
+      apple._oauth2.getOAuthAccessToken = (_code, _params, cb) => cb(null, 'access', 'refresh', {
+        sub: `sjoin-${profile.key}-${suffix}`, email: profile.email, email_verified: true,
+      });
+    });
+
+    afterAll(() => {
+      passport.unuse('google');
+      passport.unuse('apple');
+      config.oAuth = savedOAuth;
+    });
+
     /**
-     * @desc Run the OAuth new-user path the way oauthCallback does: profile check, then provisioning.
-     * @param {string} key - fixture key
-     * @returns {Promise<Object>} the created user
+     * @desc Sign up through the provider, over the two HTTP routes, in one browser.
+     * @param {string} key - fixture key (the provider answers this person's verified email)
+     * @param {string} [token] - invite token of the link the person came from
+     * @param {string} [strategy] - 'google' or 'apple'
+     * @returns {Promise<Object>} supertest response of the callback
      */
-    const oauthSignup = async (key) => {
+    const oauthSignup = async (key, token, strategy = 'google') => {
       userKeys.add(key);
-      const created = await AuthController.checkOAuthUserProfile({
-        firstName: key,
-        lastName: 'OAuth',
-        email: email(key),
-        avatar: '',
-        providerData: { sub: `google-sjoin-${key}-${suffix}` },
-        emailVerifiedByProvider: true,
-      }, 'sub', 'google');
-      await OrganizationsService.handleSignupOrganization(created);
-      return created;
+      profile = { key, email: email(key) };
+      const begin = await request(app).get(`/api/auth/${strategy}${token ? `?inviteToken=${token}` : ''}`).expect(302);
+      const cookies = begin.headers['set-cookie'].map((c) => c.split(';')[0]);
+      const state = new URL(begin.headers.location).searchParams.get('state');
+      const res = strategy === 'apple'
+        ? await request(app).post('/api/auth/apple/callback').type('form').set('Cookie', cookies).send({ code: 'abc', state, user: JSON.stringify({ name: { firstName: key, lastName: 'OAuth' }, email: email(key) }) })
+        : await request(app).get(`/api/auth/google/callback?code=abc&state=${state}`).set('Cookie', cookies);
+      expect(res.status).toBe(302);
+      expect(res.headers['set-cookie'].some((c) => c.startsWith('TOKEN='))).toBe(true);
+      expect(res.headers['set-cookie'].some((c) => c.startsWith('OAUTH_INVITE=;'))).toBe(true);
+      return res;
     };
 
-    test('closed signup → joins the org with the invited role', async () => {
-      const inv = await invite('oauthclosed', 'admin');
+    /**
+     * @desc Assert the person has their own workspace and one pending invitation to the org.
+     * @param {string} key - fixture key
+     * @param {string} role - invited role
+     * @returns {Promise<Object>} the pending membership
+     */
+    const expectOffered = async (key, role) => {
+      const user = await UserService.getBrut({ email: email(key) });
+      const memberships = await MembershipRepository.list({ userId: user._id });
+      expect(memberships).toHaveLength(2);
+      const orgOf = (m) => String(m.organizationId._id || m.organizationId);
+      const pending = memberships.find((m) => orgOf(m) === String(orgId));
+      const own = memberships.find((m) => orgOf(m) !== String(orgId));
+      createdOrgIds.push(orgOf(own));
+      expect(own).toMatchObject({ role: 'owner', status: 'active' });
+      expect(String(user.currentOrganization)).toBe(orgOf(own));
+      expect(pending).toMatchObject({ role, status: 'pending', source: 'owner_add' });
+      expect(String(pending.addedBy?._id || pending.addedBy)).toBe(String(owner.id));
+      return pending;
+    };
+
+    test.each(['google', 'apple'])('%s, from the invite link, closed signup → joins the org with the invited role', async (strategy) => {
+      const key = `oauthlink${strategy}`;
+      const inv = await invite(key, 'admin');
       config.sign.up = false;
-      await oauthSignup('oauthclosed');
-      await expectJoined('oauthclosed', 'admin');
+      await oauthSignup(key, inv.token, strategy);
+      await expectJoined(key, 'admin');
       expect((await Invitation.findById(inv._id)).status).toBe('accepted');
     });
 
-    test('open signup → an org invite is honored too, the user joins', async () => {
+    test('from the invite link, open signup → the user joins', async () => {
       const inv = await invite('oauthopen');
-      await oauthSignup('oauthopen');
+      await oauthSignup('oauthopen', inv.token);
       await expectJoined('oauthopen', 'member');
       expect((await Invitation.findById(inv._id)).status).toBe('accepted');
+    });
+
+    test.each([['open', true], ['closed', false]])('without the link, %s signup → own workspace, the invitation waits for the person', async (label, up) => {
+      const key = `oauthnolink${label}`;
+      const inv = await invite(key, 'admin');
+      config.sign.up = up;
+      const res = await oauthSignup(key);
+      const pending = await expectOffered(key, 'admin');
+      expect((await Invitation.findById(inv._id)).status).toBe('revoked');
+
+      const session = res.headers['set-cookie'].find((c) => c.startsWith('TOKEN=')).split(';')[0];
+      await request(app).put(`/api/membership-requests/${pending._id}/accept`).set('Cookie', session).expect(200);
+      expect((await MembershipRepository.get(pending._id))).toMatchObject({ role: 'admin', status: 'active' });
+    });
+
+    test('with the link of another person → no join through it, their invitation is untouched', async () => {
+      const other = await invite('oauthother', 'admin');
+      const own = await invite('oauthwronglink');
+      await oauthSignup('oauthwronglink', other.token);
+      await expectOffered('oauthwronglink', 'member');
+      expect((await Invitation.findById(other._id)).status).toBe('pending');
+      expect((await Invitation.findById(own._id)).status).toBe('revoked');
+    });
+
+    test('with the link of a revoked invitation → personal workspace, nothing pending', async () => {
+      const inv = await invite('oauthrevoked');
+      await InvitationRepository.revoke(inv._id);
+      await oauthSignup('oauthrevoked', inv.token);
+      await expectPersonalWorkspace('oauthrevoked');
     });
   });
 

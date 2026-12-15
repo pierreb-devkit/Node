@@ -7,6 +7,7 @@ import InvitationRepository from '../repositories/invitations.repository.js';
 import { DEFAULT_INVITE_EXPIRES_IN_DAYS, STALE_CLAIM_MINUTES } from '../lib/invitations.constants.js';
 import UserService from '../../users/services/users.service.js';
 import OrganizationsCrudService from '../../organizations/services/organizations.crud.service.js';
+import MembershipService from '../../organizations/services/organizations.membership.service.js';
 import { MEMBERSHIP_ROLES } from '../../organizations/lib/organizations.constants.js';
 import invitationEvents from '../lib/invitations.events.js';
 import config from '../../../config/index.js';
@@ -257,7 +258,7 @@ const assertInvited = async ({ token, email } = {}) => {
 
 /**
  * @desc OAuth signup eligibility resolver — resolves a valid pending invite by the
- * provider-verified email (no token rides the OAuth redirect). Delegates to
+ * provider-verified email (the person did not come from an invite link). Delegates to
  * findValidByEmail so it inherits the consumingAt exclusion (E2 bypass guard); the
  * OAuth gate decision (whether to honor it) stays in auth.controller.
  * @param {Object} args
@@ -398,6 +399,19 @@ const accept = async (invite, userId) => {
     logger.warn('invitations: invitation.accepted listener threw', { message: err?.message });
   }
   return result;
+};
+
+/**
+ * @desc Turn an organization invite into a pending membership of the person's new account,
+ * which they accept or decline like any existing account (organizations `addMember`). The
+ * invite is revoked after it, so the organization has one pending row for that person.
+ * @param {Object} invite - the resolved organization invite
+ * @param {String} userId - the just-created user's id
+ * @returns {Promise<Object|null>} the revoked invite, or null when it was no longer pending
+ */
+const offerMembership = async (invite, userId) => {
+  await MembershipService.addMember(invite.organizationId, userId, invite.role, invite.invitedBy);
+  return InvitationRepository.revoke(invite.id);
 };
 
 /**
@@ -575,6 +589,7 @@ export default {
   claim,
   finalize,
   accept,
+  offerMembership,
   release,
   sweepStaleClaims,
   list,

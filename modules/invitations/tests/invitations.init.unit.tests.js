@@ -21,6 +21,7 @@ const mockService = {
   claim: jest.fn(),
   finalize: jest.fn(),
   accept: jest.fn(),
+  offerMembership: jest.fn(),
   release: jest.fn(),
   sweepStaleClaims: jest.fn(),
   revokeForOrganization: jest.fn(),
@@ -44,6 +45,7 @@ beforeEach(async () => {
   invitationEvents.removeAllListeners('error');
   mockService.sweepStaleClaims.mockResolvedValue(undefined);
   mockService.claim.mockResolvedValue({ id: 'claimed' });
+  mockService.assertInvited.mockResolvedValue(null);
   await init();
 });
 
@@ -124,7 +126,7 @@ describe('invitations.init', () => {
     mockService.assertInvitedByEmail.mockResolvedValue(invite);
     const result = await Eligibility.assertSignupEligible({ email: 'v@b.co', oauth: { emailVerifiedByProvider: true } });
     expect(mockService.assertInvitedByEmail).toHaveBeenCalledWith({ email: 'v@b.co' });
-    // OAuth has no token to claim — claim must NOT be invoked on this path.
+    // OAuth never claims an invite.
     expect(mockService.claim).not.toHaveBeenCalled();
     expect(result.invite).toBe(invite);
     // P8a: the OAuth path's finalize closure also routes through accept — so an
@@ -133,8 +135,31 @@ describe('invitations.init', () => {
     expect(mockService.accept).toHaveBeenCalledWith(invite, 'u2');
   });
 
+  test('(c) OAuth: an organization invite joins at once through its link, else waits for the person', async () => {
+    const invite = { id: 'o2', email: 'v@b.co', organizationId: 'org1' };
+    const oauth = { emailVerifiedByProvider: true, inviteToken: 'tok' };
+
+    mockService.assertInvited.mockResolvedValueOnce(invite);
+    const linked = await Eligibility.assertSignupEligible({ email: 'v@b.co', oauth, signupOpen: true });
+    expect(mockService.assertInvited).toHaveBeenCalledWith({ token: 'tok', email: 'v@b.co' });
+    expect(mockService.assertInvitedByEmail).not.toHaveBeenCalled();
+    await linked.finalize('u3');
+    expect(mockService.accept).toHaveBeenCalledWith(invite, 'u3');
+    expect(mockService.offerMembership).not.toHaveBeenCalled();
+
+    // The token does not resolve for this email: the invite is found by email alone.
+    mockService.accept.mockClear();
+    mockService.assertInvited.mockResolvedValueOnce(null);
+    mockService.assertInvitedByEmail.mockResolvedValueOnce(invite);
+    const byEmail = await Eligibility.assertSignupEligible({ email: 'v@b.co', oauth, signupOpen: true });
+    await byEmail.finalize('u4');
+    expect(mockService.offerMembership).toHaveBeenCalledWith(invite, 'u4');
+    expect(mockService.accept).not.toHaveBeenCalled();
+  });
+
   test('(c) OAuth: does NOT resolve an invite when the provider email is unverified (E7)', async () => {
-    const result = await Eligibility.assertSignupEligible({ email: 'v@b.co', oauth: { emailVerifiedByProvider: false } });
+    const result = await Eligibility.assertSignupEligible({ email: 'v@b.co', oauth: { emailVerifiedByProvider: false, inviteToken: 'tok' } });
+    expect(mockService.assertInvited).not.toHaveBeenCalled();
     expect(mockService.assertInvitedByEmail).not.toHaveBeenCalled();
     expect(result).toBeNull();
   });

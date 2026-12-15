@@ -85,7 +85,7 @@ describe('auth.controller oauthCall:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = { params: { strategy: 'google' } };
-    const res = { cookie: jest.fn() };
+    const res = { cookie: jest.fn(), clearCookie: jest.fn() };
     const next = jest.fn();
 
     AuthController.oauthCall(req, res, next);
@@ -103,13 +103,43 @@ describe('auth.controller oauthCall:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = { params: { strategy: 'apple' } };
-    const res = { cookie: jest.fn() };
+    const res = { cookie: jest.fn(), clearCookie: jest.fn() };
     const next = jest.fn();
 
     AuthController.oauthCall(req, res, next);
 
     expect(mockPassport.authenticate).toHaveBeenCalledWith('apple', { session: false, state: expect.any(String) });
     expect(authenticateMiddleware).toHaveBeenCalledWith(req, res, next);
+  });
+
+  test('the token of an invite link is kept in a short-lived httpOnly cookie', async () => {
+    mockPassport._strategy.mockReturnValue({ name: 'google' });
+    mockPassport.authenticate.mockReturnValue(jest.fn());
+    const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
+    const res = { cookie: jest.fn(), clearCookie: jest.fn() };
+
+    AuthController.oauthCall({ params: { strategy: 'google' }, query: { inviteToken: 'ab12-c_d.ef' } }, res, jest.fn());
+
+    expect(res.cookie).toHaveBeenCalledWith('OAUTH_INVITE', 'ab12-c_d.ef', expect.objectContaining({ httpOnly: true, maxAge: 600000 }));
+    expect(res.clearCookie).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['absent', {}],
+    ['repeated', { inviteToken: ['a', 'b'] }],
+    ['not a token', { inviteToken: 'a b;c' }],
+    ['too long', { inviteToken: 'a'.repeat(257) }],
+  ])('an invite token that is %s clears the cookie of an earlier attempt', async (_label, query) => {
+    mockPassport._strategy.mockReturnValue({ name: 'google' });
+    mockPassport.authenticate.mockReturnValue(jest.fn());
+    const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
+    const res = { cookie: jest.fn(), clearCookie: jest.fn() };
+
+    AuthController.oauthCall({ params: { strategy: 'google' }, query }, res, jest.fn());
+
+    expect(res.cookie).toHaveBeenCalledTimes(1);
+    expect(res.cookie).toHaveBeenCalledWith('OAUTH_STATE', expect.any(String), expect.any(Object));
+    expect(res.clearCookie).toHaveBeenCalledWith('OAUTH_INVITE', expect.objectContaining({ httpOnly: true }));
   });
 });
 

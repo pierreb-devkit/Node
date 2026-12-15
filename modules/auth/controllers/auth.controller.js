@@ -318,7 +318,16 @@ const oauthCall = (req, res, next) => {
     return next(new AppError('oAuth, unsupported provider', { status: 404, code: 'OAUTH_PROVIDER_NOT_FOUND' }));
   }
   const { nonce, state } = createOAuthState();
-  res.cookie('OAUTH_STATE', nonce, { ...oauthStateCookieOptions(strategy), maxAge: 10 * 60 * 1000 });
+  const cookieOptions = oauthStateCookieOptions(strategy);
+  res.cookie('OAUTH_STATE', nonce, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+  // A person who comes from an invite link keeps its token through the provider's site.
+  // Always set or cleared, so an abandoned attempt never leaves its token to the next one.
+  const inviteToken = req.query?.inviteToken;
+  if (typeof inviteToken === 'string' && /^[\w.-]{1,256}$/.test(inviteToken)) {
+    res.cookie('OAUTH_INVITE', inviteToken, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+  } else {
+    res.clearCookie('OAUTH_INVITE', cookieOptions);
+  }
   // session: false — stateless JWT stack, no express-session middleware is mounted.
   return passport.authenticate(strategy, { session: false, state })(req, res, next);
 };
@@ -332,9 +341,10 @@ const oauthCall = (req, res, next) => {
  * @param {Object} profil - OAuth user profile object
  * @param {string} key - Provider key to lookup providerData (must be in ALLOWED_PROVIDER_KEYS)
  * @param {string} provider - OAuth provider name (must be in ALLOWED_PROVIDERS)
+ * @param {string} [inviteToken] - token of the invite link the person came from, if any
  * @returns {Promise<Object>} sanitized user document (existing, linked, or newly created)
  */
-const checkOAuthUserProfile = async (profil, key, provider) => {
+const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
   // Guard: validate provider and key against allowlists before using as dynamic object keys
   if (!ALLOWED_PROVIDERS.has(provider)) {
     throw new AppError('oAuth, unsupported provider', { status: 422, code: 'VALIDATION_ERROR', details: { provider } });
@@ -431,16 +441,16 @@ const checkOAuthUserProfile = async (profil, key, provider) => {
     // provider returning an arbitrary unverified email could open the gate on an
     // invite meant for someone else.
     const hasVerifiedProviderEmail = !!(profil.email && profil.emailVerifiedByProvider);
-    // Eligibility via the generic hook (auth never imports invitation code). OAuth
-    // carries no token through the redirect, so the invite is matched on the
-    // provider-verified email — the checker honors it only when emailVerifiedByProvider.
+    // Eligibility via the generic hook (auth never imports invitation code). The invite is
+    // the one of the link the person came from, else the one sent to the provider-verified
+    // email — the checker honors either only when emailVerifiedByProvider.
     // `signupOpen` tells the checker an invite is not required: on open signup it only
     // honors an invite that must be consumed anyway (an organization invite, which
     // carries the org join) and leaves a platform invite untouched (never burned).
     // The checker returns `{ invite, finalize, release }` (opaque to auth); no synthetic req carrier.
     const oauthEligibility = await Eligibility.assertSignupEligible({
       email: profil.email,
-      oauth: { emailVerifiedByProvider: hasVerifiedProviderEmail },
+      oauth: { emailVerifiedByProvider: hasVerifiedProviderEmail, inviteToken },
       signupOpen: !!config.sign.up,
     });
     const oauthInvite = oauthEligibility?.invite || null;
@@ -493,9 +503,9 @@ const checkOAuthUserProfile = async (profil, key, provider) => {
           plan: createdUser.plan,
           createdAt: createdUser.createdAt,
           provider: createdUser.provider,
-          // #3983: "invited" = the invite was attributed. OAuth has no token to
-          // claim (the checker's `claimed` is always false here) and a resolved
-          // OAuth invite is always finalized below, so resolved = attributed.
+          // #3983: "invited" = an invite was resolved. OAuth never claims one (the
+          // checker's `claimed` is always false here); it is finalized below, as a
+          // join or as a pending membership the person accepts later.
           invited: Boolean(oauthInvite),
           invitationId: oauthInvite ? String(oauthInvite.id) : null,
           invitedBy: oauthInvite?.invitedBy ? String(oauthInvite.invitedBy) : null,
@@ -504,9 +514,9 @@ const checkOAuthUserProfile = async (profil, key, provider) => {
     } catch (_) { /* analytics must not break auth */ }
 
     // E2: FINALIZE through the returned closure (invitations owns it; auth stays
-    // import-free). OAuth resolves the invite by the provider-verified email and
-    // never CLAIMS it (no token on the redirect), so there is no consumingAt to
-    // release on failure here — finalize marks it accepted+used (single-use). The
+    // import-free). OAuth never CLAIMS the invite, so there is no consumingAt to
+    // release on failure here — finalize closes it (single-use): accepted, or turned
+    // into a pending membership when the person did not come from its link. The
     // finalize filter (acceptedAt:null) + the unique-email index are the single-use
     // backstop against two concurrent OAuth signups for the same invited email.
     // finalize itself is best-effort (see catch below).
@@ -667,6 +677,7 @@ const oauthCallback = async (req, res, next) => {
     );
   }
   res.clearCookie('OAUTH_STATE', oauthStateCookieOptions(strategy));
+  res.clearCookie('OAUTH_INVITE', oauthStateCookieOptions(strategy));
   // Apple posts its errors in the form body, where the strategy does not look for them.
   if (typeof req.body?.error === 'string') {
     const err = { name: 'AuthorizationError', code: req.body.error };

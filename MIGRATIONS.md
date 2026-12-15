@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## OAuth sign-up joins an organization only through the invite link (2026-12-15)
+
+- `GET /api/auth/:strategy` accepts `?inviteToken=`: the token waits in a 10-minute `OAUTH_INVITE` cookie, and a person whose provider verifies the invited email joins the organization at once, as before.
+- Without that token, an organization invite found by email no longer joins by itself: the person gets their own workspace and a pending `owner_add` membership to accept or decline; the invite becomes `revoked`. Platform invites are unchanged.
+- The Google strategy now uses `passReqToCallback`, as Apple already did. No stored shape change, no migration.
+
+### Action for downstream
+
+1. Run `/update-stack` on both stacks. With an older Vue, a person who comes from the link and picks Google or Apple gets the pending membership instead of joining at once.
+2. A custom OAuth strategy passes `req.cookies?.OAUTH_INVITE` as the fourth argument of `checkOAuthUserProfile` to keep the one-step join.
+
+---
+
 ## Members are added by email, a pending row shows the email (2026-12-12)
 
 - `POST /api/organizations/:organizationId/members` accepts `email` as well as `userId` (`email` wins when both are sent; an unknown email answers 404).

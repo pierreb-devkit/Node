@@ -26,6 +26,9 @@ jest.unstable_mockModule('../../users/services/users.service.js', () => ({ defau
 const mockOrganizationsService = { get: jest.fn() };
 jest.unstable_mockModule('../../organizations/services/organizations.crud.service.js', () => ({ default: mockOrganizationsService }));
 
+const mockMembershipService = { addMember: jest.fn() };
+jest.unstable_mockModule('../../organizations/services/organizations.membership.service.js', () => ({ default: mockMembershipService }));
+
 const mockMailer = {
   isConfigured: jest.fn(() => false),
   sendMail: jest.fn(),
@@ -706,5 +709,24 @@ describe('InvitationService.verify', () => {
   test('invalid token → { valid:false, email:null, organization:null }', async () => {
     InvitationRepository.findByToken.mockResolvedValue(null);
     await expect(InvitationService.verify('nope')).resolves.toEqual({ valid: false, email: null, organization: null });
+  });
+});
+
+describe('invitations.service offerMembership', () => {
+  const invite = { id: 'i1', organizationId: 'org1', role: 'admin', invitedBy: 'owner1' };
+
+  test('creates the pending membership with the invited role, then revokes the invite', async () => {
+    mockMembershipService.addMember.mockResolvedValue({ status: 'pending' });
+    InvitationRepository.revoke.mockResolvedValue({ id: 'i1', status: 'revoked' });
+    await expect(InvitationService.offerMembership(invite, 'u1')).resolves.toMatchObject({ status: 'revoked' });
+    expect(mockMembershipService.addMember).toHaveBeenCalledWith('org1', 'u1', 'admin', 'owner1');
+    expect(InvitationRepository.revoke).toHaveBeenCalledWith('i1');
+  });
+
+  test('keeps the invite pending when the membership cannot be created', async () => {
+    InvitationRepository.revoke.mockClear();
+    mockMembershipService.addMember.mockRejectedValue(new Error('db'));
+    await expect(InvitationService.offerMembership(invite, 'u1')).rejects.toThrow('db');
+    expect(InvitationRepository.revoke).not.toHaveBeenCalled();
   });
 });
