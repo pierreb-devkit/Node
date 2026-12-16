@@ -1,6 +1,7 @@
 /**
  * Module dependencies.
  */
+import config from '../../../config/index.js';
 import schema from '../models/users.schema.js';
 
 /**
@@ -81,6 +82,19 @@ describe('User unit tests:', () => {
       expect(typeof result).toBe('object');
       expect(result.error).toBeDefined();
       done();
+    });
+  });
+
+  describe('UserUpdate currentPassword', () => {
+    test('should accept a string up to the max password size and stay optional', () => {
+      expect(schema.UserUpdate.safeParse({ email: 'new@test.com' }).success).toBe(true);
+      expect(schema.UserUpdate.safeParse({ currentPassword: 'a'.repeat(config.zxcvbn.maxSize) }).success).toBe(true);
+      expect(schema.UserUpdate.safeParse({ currentPassword: 'a'.repeat(config.zxcvbn.maxSize + 1) }).success).toBe(false);
+      expect(schema.UserUpdate.safeParse({ currentPassword: { a: 1 } }).success).toBe(false);
+    });
+
+    test('should not be part of the admin update', () => {
+      expect(schema.UserAdminUpdate.parse({ email: 'new@test.com', currentPassword: 'x' })).not.toHaveProperty('currentPassword');
     });
   });
 

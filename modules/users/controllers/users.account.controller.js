@@ -4,18 +4,27 @@
 import config from '../../../config/index.js';
 import errors from '../../../lib/helpers/errors.js';
 import responses from '../../../lib/helpers/responses.js';
+import { comparePassword } from '../../../lib/helpers/password.js';
 import UserService from '../services/users.service.js';
 import { verifyUnsubscribeToken } from '../lib/users.unsubscribeToken.js';
 import { encodeReferralCode } from '../lib/users.referralCode.js';
 
 /**
- * @desc Endpoint to ask the service to update a user
+ * @desc Endpoint to ask the service to update a user. Another email needs the current
+ *   password, checked before anything is saved; an account without a password is refused.
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
+ * @returns {Promise<void>} Sends the updated user, or 422 when the current password does not match.
  */
 const update = async (req, res) => {
   try {
-    const user = await UserService.update(req.user, req.body);
+    const { currentPassword, ...body } = req.body;
+    if (UserService.isEmailChange(req.user.email, body.email)) {
+      const stored = await UserService.getBrut({ id: req.user.id });
+      if (!currentPassword || !stored?.password || !(await comparePassword(currentPassword, stored.password)))
+        return responses.error(res, 422, 'Unprocessable Entity', 'Current password is incorrect')();
+    }
+    const user = await UserService.update(req.user, body);
     // reset login
     req.login(user, { session: false }, (errLogin) => {
       if (errLogin) return responses.error(res, 400, 'Bad Request', errors.getMessage(errLogin))(errLogin);

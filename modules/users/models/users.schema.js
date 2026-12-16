@@ -112,7 +112,10 @@ const User = z.object({
 // `avatar` is EXCLUDED too: it names a stored upload, and only the avatar
 // upload route (`POST /api/users/avatar`) may set it, server-side, to a file
 // the user just uploaded. A client-chosen value is stripped here.
-const UserUpdate = User.partial().omit({ attribution: true, avatar: true });
+// `currentPassword` confirms an email change. The controller reads it; it is never stored.
+const UserUpdate = User.partial().omit({ attribution: true, avatar: true }).extend({
+  currentPassword: z.string().max(config.zxcvbn.maxSize).optional(),
+});
 
 /**
  * Public signup write surface.

@@ -11,6 +11,17 @@ import limiters from '../../../lib/middlewares/rateLimiter.js';
 import usersSchema from '../models/users.schema.js';
 import users from '../controllers/users.account.controller.js';
 import usersImage from '../controllers/users.images.controller.js';
+import UserService from '../services/users.service.js';
+
+/**
+ * @desc Count an email change in the per-user limit of the password change; other updates are not counted.
+ * @param {Object} req - Express request object (signed-in user, validated body)
+ * @param {Object} res - Express response object
+ * @param {Function} next - Express next middleware function
+ * @returns {void}
+ */
+const limitEmailChange = (req, res, next) =>
+  UserService.isEmailChange(req.user.email, req.body.email) ? limiters.passwordChange(req, res, next) : next();
 
 export default (app) => {
   app.route('/api/users/stats').all(policy.isAllowed).get(users.stats);
@@ -29,7 +40,7 @@ export default (app) => {
   app
     .route('/api/users')
     .all(passport.authenticate('jwt', { session: false }), policy.isAllowed)
-    .put(model.isValid(usersSchema.UserUpdate), users.update)
+    .put(model.isValid(usersSchema.UserUpdate), limitEmailChange, users.update)
     .delete(users.remove);
 
   app

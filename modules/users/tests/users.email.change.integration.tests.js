@@ -3,11 +3,13 @@
  */
 import request from 'supertest';
 import path from 'path';
+import mongoose from 'mongoose';
 import { jest } from '@jest/globals';
 
 import { bootstrap } from '../../../lib/app.js';
 import mongooseService from '../../../lib/services/mongoose.js';
 import mailer from '../../../lib/helpers/mailer/index.js';
+import config from '../../../config/index.js';
 
 /**
  * Email change must invalidate the verified state (#3825).
@@ -78,7 +80,7 @@ describe('Email change re-verification integration tests:', () => {
         const before = await UserService.getBrut({ id: user.id });
         expect(before.emailVerified).toBe(true);
 
-        await agent.put('/api/users').send({ email: 'email-change-new@test.com' }).expect(200);
+        await agent.put('/api/users').send({ email: 'email-change-new@test.com', currentPassword: credentials.password }).expect(200);
 
         const after = await UserService.getBrut({ id: user.id });
         expect(after.email).toBe('email-change-new@test.com');
@@ -144,7 +146,7 @@ describe('Email change re-verification integration tests:', () => {
     test('should keep emailVerified true on email change when mailer is NOT configured', async () => {
       // No spies — the test-env mailer is genuinely unconfigured (trust-any-email mode).
       try {
-        await agent.put('/api/users').send({ email: 'email-change-trusted@test.com' }).expect(200);
+        await agent.put('/api/users').send({ email: 'email-change-trusted@test.com', currentPassword: credentials.password }).expect(200);
 
         const after = await UserService.getBrut({ id: user.id });
         expect(after.email).toBe('email-change-trusted@test.com');
@@ -164,7 +166,7 @@ describe('Email change re-verification integration tests:', () => {
         const linkedBefore = await UserService.linkProviderByEmail(_user.email, 'google', { id: 'g-before' });
         expect(linkedBefore).toBeTruthy();
 
-        await agent.put('/api/users').send({ email: 'email-change-annex@test.com' }).expect(200);
+        await agent.put('/api/users').send({ email: 'email-change-annex@test.com', currentPassword: credentials.password }).expect(200);
 
         // the changed (now unverified) email must no longer link…
         const linkedAfter = await UserService.linkProviderByEmail('email-change-annex@test.com', 'google', { id: 'g-after' });
@@ -179,6 +181,73 @@ describe('Email change re-verification integration tests:', () => {
         isConfiguredSpy.mockRestore();
         sendMailSpy.mockRestore();
       }
+    });
+
+    test.each([
+      ['missing', {}],
+      ['empty', { currentPassword: '' }],
+      ['wrong', { currentPassword: 'some_wrong_passwordAa$' }],
+    ])('should save nothing when the current password is %s', async (_label, extra) => {
+      const result = await agent.put('/api/users').send({ firstName: 'Changed', email: 'email-change-new@test.com', ...extra }).expect(422);
+      expect(result.body.message).toBe('Unprocessable Entity');
+      expect(result.body.description).toBe('Current password is incorrect');
+
+      const after = await UserService.getBrut({ id: user.id });
+      expect(after.email).toBe(credentials.email);
+      expect(after.firstName).toBe('First');
+    });
+
+    test('should save the other fields with the new email, and neither store nor return the current password', async () => {
+      const before = await UserService.getBrut({ id: user.id });
+      const result = await agent
+        .put('/api/users')
+        .send({ firstName: 'Changed', email: 'email-change-new@test.com', currentPassword: credentials.password })
+        .expect(200);
+      expect(result.body.data.email).toBe('email-change-new@test.com');
+      expect(JSON.stringify(result.body)).not.toContain(credentials.password);
+      expect(result.body.data).not.toHaveProperty('currentPassword');
+
+      const after = await mongoose.connection.collection('users').findOne({ _id: before._id });
+      expect(after.firstName).toBe('Changed');
+      expect(after.password).toBe(before.password);
+      expect(after).not.toHaveProperty('currentPassword');
+    });
+
+    test('should refuse an email change on an account with no password, and still save its profile', async () => {
+      const { _id } = await UserService.getBrut({ id: user.id });
+      await mongoose.connection.collection('users').updateOne({ _id }, { $set: { provider: 'google' }, $unset: { password: '' } });
+
+      for (const currentPassword of [undefined, '', 'undefined', credentials.password]) {
+        const result = await agent.put('/api/users').send({ email: 'email-change-new@test.com', currentPassword }).expect(422);
+        expect(result.body.description).toBe('Current password is incorrect');
+      }
+      await agent.put('/api/users').send({ firstName: 'Changed', email: credentials.email }).expect(200);
+
+      const after = await UserService.getBrut({ id: user.id });
+      expect(after.email).toBe(credentials.email);
+      expect(after.firstName).toBe('Changed');
+    });
+
+    test('should refuse an email that is not a valid address', async () => {
+      for (const email of ['', null, 12, { a: 1 }]) {
+        const result = await agent.put('/api/users').send({ email, currentPassword: credentials.password }).expect(422);
+        expect(result.body.message).toBe('Schema validation error');
+      }
+    });
+
+    test('should limit email changes per user, with the password change, and no other update', async () => {
+      const { max } = config.rateLimit.passwordChange;
+      for (let i = 0; i <= max; i += 1) await agent.put('/api/users').send({ firstName: 'Changed', email: credentials.email }).expect(200);
+
+      const change = { email: 'email-change-new@test.com', currentPassword: 'some_wrong_passwordAa$' };
+      for (let i = 0; i < max; i += 1) await agent.put('/api/users').send(change).expect(422);
+      await agent.put('/api/users').send({ ...change, currentPassword: credentials.password }).expect(429);
+      await agent
+        .post('/api/users/password')
+        .send({ currentPassword: credentials.password, newPassword: 'Waos.azs@^:SA3$&2', verifyPassword: 'Waos.azs@^:SA3$&2' })
+        .expect(429);
+
+      await agent.put('/api/users').send({ firstName: 'Again' }).expect(200);
     });
 
     test('should reset emailVerified on the admin update path too', async () => {
@@ -216,7 +285,7 @@ describe('Email change re-verification integration tests:', () => {
       const isConfiguredSpy = jest.spyOn(mailer, 'isConfigured').mockReturnValue(true);
       const sendMailSpy = jest.spyOn(mailer, 'sendMail').mockResolvedValue(null);
       try {
-        await agent.put('/api/users').send({ email: 'email-change-everify@test.com' }).expect(200);
+        await agent.put('/api/users').send({ email: 'email-change-everify@test.com', currentPassword: credentials.password }).expect(200);
 
         const brut = await UserService.getBrut({ id: user.id });
         expect(brut.emailVerified).toBe(false);
@@ -248,7 +317,7 @@ describe('Email change re-verification integration tests:', () => {
       const isConfiguredSpy = jest.spyOn(mailer, 'isConfigured').mockReturnValue(true);
       const sendMailSpy = jest.spyOn(mailer, 'sendMail').mockRejectedValue(new Error('SMTP down'));
       try {
-        await agent.put('/api/users').send({ email: 'email-change-smtp@test.com' }).expect(200);
+        await agent.put('/api/users').send({ email: 'email-change-smtp@test.com', currentPassword: credentials.password }).expect(200);
 
         const after = await UserService.getBrut({ id: user.id });
         expect(after.emailVerified).toBe(false);

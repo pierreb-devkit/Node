@@ -4,6 +4,20 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## An email change asks for the current password (2026-12-16)
+
+- `PUT /api/users` with a new `email` needs `currentPassword` in the body. Missing or wrong, it answers 422 `Current password is incorrect` and saves nothing, the other fields of the request included.
+- An account with no password (OAuth only) cannot change its email on this route.
+- An email change counts in the `rateLimit.passwordChange` limit, shared with `POST /api/users/password`. Other updates are not counted.
+- An update with no `email`, or with the same one (case ignored), and the admin route `PUT /api/admin/users/:userId` are unchanged. No stored shape change, no migration.
+
+### Action for downstream
+
+1. A client that sends a new `email` to `PUT /api/users` asks for the current password and sends it as `currentPassword`. Devkit Vue shows the email read-only: no change there.
+2. Tests that change an email on this route add `currentPassword`.
+
+---
+
 ## The member lookup answers the email only (2026-12-16)
 
 - `GET /api/organizations/:organizationId/members/search` answers `{ email }` for a match: `id` is gone. No match still answers `null`.
