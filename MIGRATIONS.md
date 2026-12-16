@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## The member lookup answers the email only (2026-12-16)
+
+- `GET /api/organizations/:organizationId/members/search` answers `{ email }` for a match: `id` is gone. No match still answers `null`.
+- `POST /api/organizations/:organizationId/members` is unchanged: `email`, or `userId` for a client that already knows it.
+
+### Action for downstream
+
+1. The deployed Vue project must add members by `email` first (Devkit Vue of 2026-12-12 or later): release it, then run `/update-stack` on the Node project.
+2. Any other client that reads `id` from the lookup sends the `email` to the add route instead.
+
+---
+
 ## OAuth sign-up joins an organization only through the invite link (2026-12-15)
 
 - `GET /api/auth/:strategy` accepts `?inviteToken=`: the token waits in a 10-minute `OAUTH_INVITE` cookie, and a person whose provider verifies the invited email joins the organization at once, as before.

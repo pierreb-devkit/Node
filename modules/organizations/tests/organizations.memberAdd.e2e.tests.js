@@ -144,7 +144,7 @@ describe('Organizations member-add E2E tests:', () => {
           .query({ email: emailB })
           .expect(200);
         expect(searchRes.body.message).toBe('user lookup');
-        expect(searchRes.body.data).toEqual({ id: userB.id, email: emailB });
+        expect(searchRes.body.data).toEqual({ email: emailB });
         // The `api` rate-limit profile is mounted on this route.
         expect(searchRes.headers['ratelimit-limit']).toBeDefined();
       } catch (err) {

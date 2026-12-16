@@ -380,7 +380,8 @@ const rejectRequest = async (membership) => {
  *   match on the canonical value, NOT a byte-for-byte raw-string match.
  *   GDPR/privacy: exact-match only (no fuzzy name enumeration of the user
  *   directory). Returns the id and email only for a match (no name before the person
- *   accepts), or null. Authorization (owner/admin-only) is enforced at the controller.
+ *   accepts), or null. The id is for server-side callers: the lookup endpoint answers the
+ *   email only. Authorization (owner/admin-only) is enforced at the controller.
  * @param {String} email - The email to look up (matched lowercased/trimmed).
  * @returns {Promise<{id: String, email: String}|null>} The matched user or null.
  */
