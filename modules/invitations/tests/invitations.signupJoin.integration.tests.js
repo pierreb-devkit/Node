@@ -296,7 +296,7 @@ describe('Invitations signup join:', () => {
        * @returns {Promise<void>}
        */
       const changeEmail = async ({ agent, userId }, key) => {
-        await agent.put('/api/users').send({ email: email(key) }).expect(200);
+        await agent.put('/api/users').send({ email: email(key), currentPassword: password }).expect(200);
         const { emailVerified, emailVerificationToken } = await UserService.getBrut({ id: userId });
         expect(emailVerified).toBe(false);
         await request(app).post(`/api/auth/verify-email/${emailVerificationToken}`).expect(200);

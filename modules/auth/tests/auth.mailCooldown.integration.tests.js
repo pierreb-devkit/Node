@@ -140,7 +140,7 @@ describe('Account mails leave once in a row:', () => {
   test('forgot: should mail an address that was just changed', async () => {
     await forgot(emails[0]);
     await waitFor(() => sent('reset-password-email').length === 1);
-    await agent.put('/api/users').send({ email: emails[1] }).expect(200);
+    await agent.put('/api/users').send({ email: emails[1], currentPassword: 'W@os.jsI$Aw3$0m3' }).expect(200);
 
     await forgot(emails[1]);
     await waitFor(() => sent('reset-password-email').length === 2);
@@ -197,7 +197,7 @@ describe('Account mails leave once in a row:', () => {
 
   test('verification: should mail an address changed right after signup, even when the first try fails', async () => {
     sendMail.mockRejectedValueOnce(new Error('mail down'));
-    await agent.put('/api/users').send({ email: emails[1] }).expect(200);
+    await agent.put('/api/users').send({ email: emails[1], currentPassword: 'W@os.jsI$Aw3$0m3' }).expect(200);
     expect(sent('verify-email')[1].to).toBe(emails[1]);
     await waitFor(async () => (await readUser()).emailVerificationExpires.getTime() < Date.now() + (24 * 60 - 4) * MINUTE);
 
