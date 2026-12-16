@@ -14,6 +14,7 @@ describe('BillingUsageService — meter extensions unit tests:', () => {
   let mockExtraService;
   let mockConfig;
   let mockBillingEventsEmit;
+  let mockOrganizationsService;
 
   const orgId = '507f1f77bcf86cd799439011';
 
@@ -113,6 +114,11 @@ describe('BillingUsageService — meter extensions unit tests:', () => {
 
     jest.unstable_mockModule('../services/billing.plan.service.js', () => ({
       default: mockPlanService,
+    }));
+
+    mockOrganizationsService = { get: jest.fn().mockResolvedValue({ _id: orgId, meterExempt: false }) };
+    jest.unstable_mockModule('../../organizations/services/organizations.crud.service.js', () => ({
+      default: mockOrganizationsService,
     }));
 
     const mod = await import('../services/billing.usage.service.js');
@@ -883,6 +889,132 @@ describe('BillingUsageService — meter extensions unit tests:', () => {
         ([name]) => name === 'billing.extras.runaway_debit',
       );
       expect(runawayEmits).toHaveLength(0);
+    });
+  });
+
+  describe('incrementMeter — meterExempt organization raises no alert (#4453):', () => {
+    const RUNAWAY = 'billing.extras.runaway_debit';
+    const WEEKLY = 'meter.threshold_crossed';
+    const CREDIT = 'billing.extras.balance_threshold_crossed';
+    const RUNAWAY_LOG = '[billing.extra] runaway negative balance detected — possible debit loop or quota gate bypass';
+
+    // Each scenario makes one alert due (already-marked thresholds isolate the runaway one).
+    const scenarios = {
+      runaway: {
+        plan: { meterQuota: 1000 },
+        usage: { meterUsed: 1500, alertedAt80: new Date(), alertedAt100: new Date() },
+        balance: -20000,
+        units: 100,
+        extrasConsumed: 100,
+        events: [RUNAWAY],
+      },
+      'weekly 80%': {
+        plan: { meterQuota: 1000 },
+        usage: { meterUsed: 850 },
+        units: 100,
+        extrasConsumed: 0,
+        events: [WEEKLY],
+      },
+      'weekly 100%': {
+        plan: { meterQuota: 1000 },
+        usage: { meterUsed: 1000, alertedAt80: new Date() },
+        units: 100,
+        extrasConsumed: 0,
+        events: [WEEKLY],
+      },
+      'credit balance': {
+        plan: { meterQuota: 0, signupGrant: 500 },
+        usage: { meterUsed: 420 },
+        balance: 80,
+        units: 100,
+        extrasConsumed: 100,
+        events: [CREDIT],
+      },
+      'runaway + both weekly thresholds': {
+        plan: { meterQuota: 1000 },
+        usage: { meterUsed: 1500 },
+        balance: -20000,
+        units: 100,
+        extrasConsumed: 100,
+        events: [RUNAWAY, WEEKLY, WEEKLY],
+      },
+    };
+
+    /**
+     * @param {Object} scenario - Plan, stored usage and post-debit balance to stub.
+     * @returns {Promise<{result: Object, events: string[], logger: Object}>} Call result, emitted event names, logger mock.
+     */
+    const run = async ({ plan, usage, balance, units }) => {
+      mockSubscriptionRepository.findPlan.mockResolvedValue({ plan: 'pro', status: 'active' });
+      mockPlanService.getActivePlan.mockReturnValue(makePlan(plan));
+      mockUsageRepository.incrementMeter.mockResolvedValue(makeUsageDoc(usage));
+      mockExtraService.debit.mockResolvedValue({ applied: true, doc: { cachedBalance: balance } });
+      const result = await BillingUsageService.incrementMeter(orgId, units, {}, 'hist_exempt');
+      const { default: logger } = await import('../../../lib/services/logger.js');
+      return { result, events: mockBillingEventsEmit.mock.calls.map(([name]) => name), logger };
+    };
+
+    test.each(Object.entries(scenarios))('%s — exempt: no event, no mark, no error log, same count and debit', async (_name, scenario) => {
+      mockOrganizationsService.get.mockResolvedValue({ _id: orgId, meterExempt: true });
+
+      const { result, events, logger } = await run(scenario);
+
+      expect(events).toEqual([]);
+      expect(mockUsageRepository.markThreshold).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(mockOrganizationsService.get).toHaveBeenCalledTimes(1);
+      expect(mockUsageRepository.incrementMeter).toHaveBeenCalledTimes(1);
+      expect(mockExtraService.debit).toHaveBeenCalledTimes(scenario.extrasConsumed > 0 ? 1 : 0);
+      if (scenario.extrasConsumed > 0) {
+        expect(mockExtraService.debit).toHaveBeenCalledWith(orgId, scenario.extrasConsumed, 'hist_exempt');
+      }
+      expect(result).toEqual({
+        applied: true,
+        meterUsed: scenario.usage.meterUsed,
+        meterQuota: scenario.plan.meterQuota,
+        extrasConsumed: scenario.extrasConsumed,
+        alertCrossed: null,
+      });
+    });
+
+    test.each(Object.entries(scenarios))('%s — not exempt: alerts, one read', async (_name, scenario) => {
+      const { events, logger } = await run(scenario);
+
+      expect(events).toEqual(scenario.events);
+      expect(mockOrganizationsService.get).toHaveBeenCalledTimes(1);
+      expect(mockOrganizationsService.get).toHaveBeenCalledWith(orgId);
+      if (scenario.events.includes(RUNAWAY)) {
+        expect(logger.error).toHaveBeenCalledWith(RUNAWAY_LOG, expect.any(Object));
+      }
+    });
+
+    test.each(Object.entries(scenarios))('%s — flag read fails: alerts as usual, one read, logged', async (_name, scenario) => {
+      mockOrganizationsService.get.mockRejectedValue(new Error('db down'));
+
+      const { events, logger } = await run(scenario);
+
+      expect(events).toEqual(scenario.events);
+      expect(mockOrganizationsService.get).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[billing.usage] meterExempt read failed, alerting anyway',
+        { organizationId: orgId, err: 'db down' },
+      );
+    });
+
+    test('organization not found — alerts as usual', async () => {
+      mockOrganizationsService.get.mockResolvedValue(null);
+      const { events } = await run(scenarios.runaway);
+      expect(events).toEqual([RUNAWAY]);
+    });
+
+    test.each([
+      ['under every threshold', { plan: { meterQuota: 1000 }, usage: { meterUsed: 500 }, units: 100 }],
+      ['over quota, thresholds already marked, balance not runaway', { ...scenarios.runaway, balance: -100 }],
+      ['credit balance crossing no level', { ...scenarios['credit balance'], balance: 300 }],
+    ])('no alert due (%s) — the organization is not read', async (_name, scenario) => {
+      const { events } = await run(scenario);
+      expect(events).toEqual([]);
+      expect(mockOrganizationsService.get).not.toHaveBeenCalled();
     });
   });
 });
