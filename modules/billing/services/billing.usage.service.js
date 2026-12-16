@@ -78,6 +78,29 @@ const get = async (organizationId) => {
 };
 
 /**
+ * @function isMeterExempt
+ * @description Whether the organization is exempt from its quota (`meterExempt`), read
+ *              only to silence its alerts. A failed read answers false: an alert is
+ *              never lost because of it.
+ * @param {string} organizationId - The organization ObjectId (string).
+ * @returns {Promise<boolean>} True when the organization is exempt.
+ */
+const isMeterExempt = async (organizationId) => {
+  try {
+    // Lazy: keeps the organizations graph off billing's boot (same as billing.reset.service).
+    const { default: OrganizationsService } = await import('../../organizations/services/organizations.crud.service.js');
+    const organization = await OrganizationsService.get(String(organizationId));
+    return organization?.meterExempt === true;
+  } catch (err) {
+    logger.warn('[billing.usage] meterExempt read failed, alerting anyway', {
+      organizationId,
+      err: err?.message ?? String(err),
+    });
+    return false;
+  }
+};
+
+/**
  * @function incrementMeter
  * @description Full meter attribution flow for a given organization.
  *              1. Computes the current ISO weekKey.
@@ -89,6 +112,8 @@ const get = async (organizationId) => {
  *              6. On a one-shot signup-grant plan (meterQuota=0), detects extras-balance
  *                 threshold crossings against the debit's own pre/post balance and emits
  *                 billing.extras.balance_threshold_crossed (stateless, re-fires after a credit).
+ *              A `meterExempt` organization is counted and debited the same, but raises none of
+ *              the alerts (runaway debit, weekly thresholds, credit balance).
  *
  *              Returns applied=false when the idempotencyKey was already consumed (replay).
  *
@@ -107,6 +132,10 @@ const incrementMeter = async (organizationId, units, breakdown, idempotencyKey) 
 
   const weekKey = currentWeekKey();
   const monthKey = currentMonth();
+
+  // Read only when an alert is about to fire, at most once per call.
+  let exemptRead;
+  const isExempt = () => (exemptRead ??= isMeterExempt(organizationId));
 
   // Fetch active plan for quota snapshot — config-static, no DB read.
   // Fail-closed statuses (paused/unpaid/incomplete/incomplete_expired/canceled) bill
@@ -198,7 +227,7 @@ const incrementMeter = async (organizationId, units, breakdown, idempotencyKey) 
         const runawayThreshold = -(RUNAWAY_MULTIPLIER * effectiveQuota);
         const currentBalance = debitResult.doc.cachedBalance;
         // Only check when quota > 0; free plans (quota=0) have no meaningful threshold.
-        if (effectiveQuota > 0 && currentBalance < runawayThreshold) {
+        if (effectiveQuota > 0 && currentBalance < runawayThreshold && !(await isExempt())) {
           logger.error('[billing.extra] runaway negative balance detected — possible debit loop or quota gate bypass', {
             organizationId,
             currentBalance,
@@ -249,6 +278,7 @@ const incrementMeter = async (organizationId, units, breakdown, idempotencyKey) 
             // 99.99999999999997, not 100), which would silently miss an exact boundary crossing.
             const level = (activePlan.signupGrant * (100 - threshold)) / 100;
             if (!(pre > level && post <= level)) continue;
+            if (await isExempt()) break;
             try {
               billingEvents.emit('billing.extras.balance_threshold_crossed', {
                 organizationId,
@@ -290,6 +320,7 @@ const incrementMeter = async (organizationId, units, breakdown, idempotencyKey) 
       }
       // updatedDoc is pre-mark snapshot; DB-side dedup enforced by markThreshold conditional update.
       if (pct < threshold || updatedDoc[field]) continue;
+      if (await isExempt()) continue;
 
       let marked = false;
       try {

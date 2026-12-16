@@ -127,4 +127,28 @@ describe('BillingUsage credit-balance alert integration tests:', () => {
 
     expect(emitSpy.mock.calls.filter(([name]) => name === 'billing.extras.balance_threshold_crossed')).toHaveLength(0);
   });
+
+  test('a meterExempt organization is debited the same but gets no credit-balance alert (#4453)', async () => {
+    const Organization = mongoose.model('Organization');
+    const organization = await Organization.create({ name: 'Exempt', slug: `exempt-${Date.now()}`, meterExempt: true });
+
+    try {
+      await Subscription.create({ organization: organization._id, plan: 'free', status: 'active' });
+      await BillingExtraBalance.create({
+        organization: organization._id,
+        ledger: [{ kind: 'topup', amount: 500, stripeSessionId: 'cs_exempt_grant_seed' }],
+        cachedBalance: 500,
+      });
+
+      const emitSpy = jest.spyOn(billingEvents, 'emit');
+
+      await BillingUsageService.incrementMeter(String(organization._id), 401, { document: 401 }, 'step-credit-alert-exempt');
+
+      expect(emitSpy.mock.calls.filter(([name]) => name === 'billing.extras.balance_threshold_crossed')).toHaveLength(0);
+      const balance = await BillingExtraBalance.findOne({ organization: organization._id }).lean();
+      expect(balance.cachedBalance).toBe(99);
+    } finally {
+      await Organization.deleteOne({ _id: organization._id });
+    }
+  });
 });
