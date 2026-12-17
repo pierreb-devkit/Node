@@ -6,7 +6,7 @@ Breaking changes and upgrade notes for downstream projects.
 
 ## Module files load in a fixed order (2026-12-17)
 
-Inside one folder, glob 14 returned files from Z to A and glob 15 returns them from A to Z. `getGlobbedPaths` (`lib/helpers/config.js`) now sorts the paths from Z to A itself, so models, routes, policies, guides and `*.init.js` files load in the same order as with glob 14.
+Inside one folder, glob 14 returned files from Z to A and glob 15 returns them from A to Z. `getGlobbedPaths` (`lib/helpers/config.js`) now sorts the paths from Z to A itself, so models, routes, policies, guides and `*.init.js` files load in the same order as with glob 14. One exception: with two modules named like `billing` and `billing-x`, `billing` now loads first.
 
 ### Action for downstream
 
