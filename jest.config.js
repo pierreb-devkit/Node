@@ -85,11 +85,7 @@ export default {
   setupFilesAfterEnv: ['./scripts/jest.setupAfterEnv.js'],
 
   // A set of global variables that need to be available in all test environments
-  globals: {
-    'ts-jest': {
-      useESM: true,
-    },
-  },
+  // globals: {},
 
   // An array of directory names to be searched recursively up from the requiring module's location
   // moduleDirectories: [
@@ -117,7 +113,7 @@ export default {
   // notifyMode: "always",
 
   // A preset that is used as a base for Jest's configuration
-  preset: 'ts-jest/presets/default-esm',
+  // preset: undefined,
 
   // Run tests from one or more projects
   // projects: null,
@@ -201,7 +197,8 @@ export default {
   // timers: "real",
 
   // A map from regular expressions to paths to transformers
-  // transform: null,
+  // None: plain ES modules, run as they are
+  transform: {},
 
   // An array of regexp pattern strings that are matched against all source file paths, matched files will skip transformation
   // transformIgnorePatterns: [

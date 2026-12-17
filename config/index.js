@@ -58,7 +58,7 @@ const deepMerge = (target, source) => {
 /**
  * Load a single config file by path.
  * @param {string} filePath - absolute path to the config module
- * @returns {Promise<object>} the default export of the config module, or empty object if missing
+ * @returns {Promise<Object>} the default export of the config module, or empty object if missing
  */
 const loadConfigFile = async (filePath) => {
   try {
@@ -76,7 +76,7 @@ const loadConfigFile = async (filePath) => {
 /**
  * Glob module-level config files and merge them into a single object.
  * @param {string} pattern - glob pattern for module config files
- * @returns {Promise<object>} merged config from all matched files
+ * @returns {Promise<Object>} merged config from all matched files
  */
 const loadModuleConfigs = async (pattern) => {
   const files = await configHelper.getGlobbedPaths(pattern);
@@ -92,7 +92,7 @@ const loadModuleConfigs = async (pattern) => {
 /**
  * Initialize global configuration by layering module defaults, global defaults,
  * environment overrides, and DEVKIT_NODE_* env vars.
- * @returns {Promise<object>} fully merged configuration object
+ * @returns {Promise<Object>} fully merged configuration object
  */
 const initGlobalConfig = async () => {
   const env = process.env.NODE_ENV || 'development';

@@ -12,9 +12,9 @@ class GridFsStorage {
 
   /**
    * Store an incoming file in GridFS.
-   * @param {object} req - express request object
-   * @param {object} file - multer file descriptor
-   * @param {(error: Error | null, info?: object) => void} cb - callback(error, info)
+   * @param {Object} req - express request object
+   * @param {Object} file - multer file descriptor
+   * @param {(error: Error | null, info?: Object) => void} cb - callback(error, info)
    */
   _handleFile(req, file, cb) {
     const metadata = {
@@ -43,8 +43,8 @@ class GridFsStorage {
 
   /**
    * Remove a file from GridFS.
-   * @param {object} req - express request object
-   * @param {object} file - multer file descriptor with id
+   * @param {Object} req - express request object
+   * @param {Object} file - multer file descriptor with id
    * @param {(error: Error | null) => void} cb - callback(error)
    */
   _removeFile(req, file, cb) {
