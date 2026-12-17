@@ -36,7 +36,8 @@ const list = async (req, res) => {
  *   email, to add them as a member (P5b affordance). GDPR/privacy: deliberately
  *   exact-match only (no fuzzy name enumeration of the user directory) and gated by
  *   the same owner/admin CASL `create Membership` ability the add-member route uses.
- *   Returns the id and email only for a match, or null.
+ *   Returns the email only for a match, or null: the account id stays on the server
+ *   (`addMember` takes the email).
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
  * @returns {Promise<void>}
@@ -55,7 +56,7 @@ const findUserByEmail = async (req, res) => {
       return responses.error(res, 422, 'Unprocessable Entity', 'An email query parameter is required')();
     }
     const match = await MembershipService.findUserByExactEmail(email);
-    responses.success(res, 'user lookup')(match);
+    responses.success(res, 'user lookup')(match && { email: match.email });
   } catch (err) {
     responses.error(res, undefined, undefined, errors.getMessage(err))(err);
   }

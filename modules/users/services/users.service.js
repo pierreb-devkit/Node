@@ -32,6 +32,17 @@ import { EmailKind } from '../models/users.emailPreferences.schema.js';
  */
 const normalizeEmail = (email) => (typeof email === 'string' ? email.toLowerCase().trim() : null);
 
+/**
+ * @desc Whether an update gives the account another email. Case and outer spaces do not count.
+ * @param {string} previous - the stored email
+ * @param {string} [next] - the email of the update, if any
+ * @returns {boolean} true when `next` is another address
+ */
+const isEmailChange = (previous, next) => {
+  const normalizedNext = normalizeEmail(next);
+  return Boolean(normalizedNext) && normalizedNext !== normalizeEmail(previous);
+};
+
 // Account-mail tokens, by field prefix: how long each one stays valid. The send time is
 // read back as expiry minus lifetime, so every writer of these fields uses the same value
 // (the signup service writes `emailVerification` too).
@@ -156,18 +167,14 @@ const update = async (user, body, option) => {
   // send a new verification mail would break OAuth linking with no recovery path.
   // The whitelist only filters the BODY, so the service can set these fields itself.
   let verificationToken = null;
-  if (option !== 'recover' && mailer.isConfigured()) {
-    const normalizedNew = normalizeEmail(user.email);
-    const normalizedPrevious = normalizeEmail(previousEmail);
-    if (normalizedNew && normalizedNew !== normalizedPrevious) {
-      verificationToken = crypto.randomBytes(20).toString('hex');
-      user.emailVerified = false;
-      user.emailVerificationToken = verificationToken;
-      user.emailVerificationExpires = Date.now() + MAIL_TOKEN_LIFETIMES.emailVerification;
-      // A reset link belongs to the address it was sent to; the new one can ask for its own at once.
-      user.resetPasswordToken = null;
-      user.resetPasswordExpires = null;
-    }
+  if (option !== 'recover' && mailer.isConfigured() && isEmailChange(previousEmail, user.email)) {
+    verificationToken = crypto.randomBytes(20).toString('hex');
+    user.emailVerified = false;
+    user.emailVerificationToken = verificationToken;
+    user.emailVerificationExpires = Date.now() + MAIL_TOKEN_LIFETIMES.emailVerification;
+    // A reset link belongs to the address it was sent to; the new one can ask for its own at once.
+    user.resetPasswordToken = null;
+    user.resetPasswordExpires = null;
   }
 
   const result = await UserRepository.update(user);
@@ -584,6 +591,7 @@ export default {
   search,
   get,
   getBrut,
+  isEmailChange,
   update,
   consumeEmailVerificationToken,
   countSigninAttempt,

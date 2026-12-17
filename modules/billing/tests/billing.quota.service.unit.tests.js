@@ -254,6 +254,48 @@ describe('assertCanExecute — meter mode (meterMode: true)', () => {
     },
   );
 
+  test.each([
+    { name: 'under the default quota', planQuota: 100, usage: { meterUsed: 99, meterQuota: 100 }, extras: 0 },
+    { name: 'past the default quota with extras', planQuota: 100, usage: { meterUsed: 150, meterQuota: 100 }, extras: 10 },
+    { name: 'no usage document yet', planQuota: 100, usage: null, extras: 0 },
+    { name: 'default quota 0 with extras', planQuota: 0, usage: { meterUsed: 150, meterQuota: 5000 }, extras: 10 },
+  ])('fail-closed: canceled, $name → allow', async ({ planQuota, usage, extras }) => {
+    const assertCanExecute = await setupMocks(meterConfig);
+    mockSubscriptionRepository.findByOrganization.mockResolvedValue({ plan: 'pro', status: 'canceled' });
+    mockBillingPlanService.getActivePlan.mockReturnValue({ meterQuota: planQuota, version: 'v1' });
+    mockBillingUsageService.getMeter.mockResolvedValue(usage);
+    mockBillingExtraBalanceRepository.getBalance.mockResolvedValue(extras);
+
+    await expect(assertCanExecute({
+      orgId: ORG_ID, organization: BASE_ORG, user: { roles: ['user'] },
+      resource: 'documents', action: 'execute',
+    })).resolves.toEqual({ degraded: false });
+    expect(mockBillingPlanService.getActivePlan).toHaveBeenCalledWith('free');
+  });
+
+  // `usage.meterQuota: 5000` is the stored snapshot of the former paid plan: it must never
+  // be used as the limit, the live default-plan quota (`planQuota`) is.
+  test.each([
+    { name: 'at the default quota', planQuota: 100, usage: { meterUsed: 100, meterQuota: 100 }, meterUsed: 100 },
+    { name: 'past the default quota', planQuota: 100, usage: { meterUsed: 150, meterQuota: 100 }, meterUsed: 150 },
+    { name: 'stored paid snapshot above usage', planQuota: 100, usage: { meterUsed: 150, meterQuota: 5000 }, meterUsed: 150 },
+    { name: 'default quota 0, no usage document', planQuota: 0, usage: null, meterUsed: 0 },
+  ])('fail-closed: canceled, $name, no extras → 402 METER_EXHAUSTED', async ({ planQuota, usage, meterUsed }) => {
+    const assertCanExecute = await setupMocks(meterConfig);
+    mockSubscriptionRepository.findByOrganization.mockResolvedValue({ plan: 'pro', status: 'canceled' });
+    mockBillingPlanService.getActivePlan.mockReturnValue({ meterQuota: planQuota, version: 'v1' });
+    mockBillingUsageService.getMeter.mockResolvedValue(usage);
+    mockBillingExtraBalanceRepository.getBalance.mockResolvedValue(0);
+
+    await expect(assertCanExecute({
+      orgId: ORG_ID, organization: BASE_ORG, user: { roles: ['user'] },
+      resource: 'documents', action: 'execute',
+    })).rejects.toMatchObject({
+      status: 402,
+      details: { type: 'METER_EXHAUSTED', meterUsed, meterQuota: planQuota, extrasRemaining: 0 },
+    });
+  });
+
   test('fail-closed: plan not configured → 503 PLAN_NOT_CONFIGURED', async () => {
     const assertCanExecute = await setupMocks(meterConfig);
     mockSubscriptionRepository.findByOrganization.mockResolvedValue({ plan: 'pro', status: 'canceled' });

@@ -371,7 +371,7 @@ describe('Membership controller unit tests:', () => {
   });
 
   describe('findUserByEmail', () => {
-    test('owner gets a matched user', async () => {
+    test('owner gets the email of a matched user, never the account id', async () => {
       mockFindUserByExactEmail.mockResolvedValue({ id: 'u9', email: 'ada@x.com' });
       const req = mockReq({ membership: { role: MEMBERSHIP_ROLES.OWNER }, query: { email: 'ada@x.com' } });
       const res = mockRes();
@@ -380,6 +380,7 @@ describe('Membership controller unit tests:', () => {
 
       expect(mockFindUserByExactEmail).toHaveBeenCalledWith('ada@x.com');
       expect(res.status).not.toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'user lookup', data: { email: 'ada@x.com' } }));
     });
 
     test('a plain MEMBER cannot enumerate users → 403 (CASL read is too broad for this surface)', async () => {

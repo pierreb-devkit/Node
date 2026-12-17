@@ -313,6 +313,7 @@ describe('User integration tests:', () => {
           firstName: _userEdited.firstName,
           lastName: _userEdited.lastName,
           email: _user.email,
+          currentPassword: _userEdited.password,
         };
 
         const result = await agent.put('/api/users').send(userUpdate).expect(422);

@@ -79,16 +79,17 @@ const validateResetToken = async (req, res) => {
 };
 
 /**
- * @desc Endpoint to reset password from url with token
+ * @desc Endpoint to reset password from url with token. With `config.sign.in` off the
+ *   password changes but no session opens: the reply has no cookie and no user.
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
- * @returns {Promise<void>} Sends a JSON response with the updated user and token.
+ * @returns {Promise<void>} Sends a JSON response, with the updated user and token when sign-in is on.
  */
 const reset = async (req, res) => {
   let user;
   // body validated by model.isValid(PasswordReset)
   const { token, newPassword } = req.body;
-  // get user by token, update with new password, login again
+  // get user by token, update with new password, login again when sign-in is on
   try {
     user = await UserService.getBrut({ resetPasswordToken: token });
     if (!user || !user.email) return responses.error(res, 400, 'Bad Request', 'Password reset token is invalid or has expired.')();
@@ -109,6 +110,7 @@ const reset = async (req, res) => {
         displayName: [user.firstName, user.lastName].filter(Boolean).join(' '),
       },
     }).catch((err) => logger.warn('auth.password.reset: confirmation email failed', { message: err?.message, stack: err?.stack }));
+    if (!config.sign.in) return res.status(200).json({ type: 'sucess', message: 'Password changed successfully' });
     return res
       .status(200)
       .cookie('TOKEN', jwt.sign({ userId: user.id }, config.jwt.secret, { expiresIn: config.jwt.expiresIn }), tokenCookieOptions)

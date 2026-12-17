@@ -88,15 +88,20 @@ async function assertCanExecute({ orgId, organization, user, resource, action })
           details: { type: 'PLAN_NOT_CONFIGURED', planId },
         });
       }
+      const usage = await BillingUsageService.getMeter(orgIdStr);
       const extrasBalance = await BillingExtraBalanceRepository.getBalance(orgIdStr);
-      const remaining = (freePlan.meterQuota ?? 0) + extrasBalance;
+      const meterUsed = usage?.meterUsed ?? 0;
+      // Live default-plan quota, never usage.meterQuota: the stored snapshot can still
+      // hold the former paid plan's quota.
+      const meterQuota = freePlan.meterQuota ?? 0;
+      const remaining = Math.max(0, meterQuota - meterUsed) + extrasBalance;
       if (remaining <= 0) {
         throw new AppError('Meter exhausted', {
           status: 402,
           details: {
             type: 'METER_EXHAUSTED',
-            meterUsed: 0,
-            meterQuota: freePlan.meterQuota ?? 0,
+            meterUsed,
+            meterQuota,
             extrasRemaining: extrasBalance,
             packsAvailable: config.billing?.packs ?? [],
             upgradeUrl: config.billing?.upgradeUrl ?? '/billing/plans',
