@@ -4,6 +4,12 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## release and commit tools need Node 26.13.1 or later (2026-12-17)
+
+`semantic-release` 26, `@semantic-release/changelog` 8 and `commitizen` 6 declare Node 26.13 or later (26.13.1 for commitizen). `.nvmrc` stays `26`: run `nvm install 26` to get a recent one. With `engine-strict=true`, `npm ci` fails on an older Node 26. A downstream project bumps `semantic-release` first or in the same commit as the changelog plugin: it needs the core package semantic-release installs. Configuration and release output are the same; the changelog now writes « references » instead of « closes » for an issue a commit only mentions.
+
+---
+
 ## posthog-node 6: `captureException` takes an object (2026-12-17)
 
 - `lib/services/analytics.js` calls `client.captureException(err, { distinctId, properties })`, the posthog-node 6 form. `AnalyticsService.captureException(err, ctx)` is unchanged.
