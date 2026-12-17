@@ -4,6 +4,17 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Module files load in a fixed order (2026-12-17)
+
+Inside one folder, glob 14 returned files from Z to A and glob 15 returns them from A to Z. `getGlobbedPaths` (`lib/helpers/config.js`) now sorts the paths from Z to A itself, so models, routes, policies, guides and `*.init.js` files load in the same order as with glob 14.
+
+### Action for downstream
+
+- Take this change with glob 15, or before it. With glob 15 alone, two init files of one module that listen to the same event run in the other order, with no error at start-up.
+- Code of the project that calls `glob` itself and needs an order must sort the result.
+
+---
+
 ## TypeScript 7, and `ts-jest` is gone (2026-12-17)
 
 - `npm run typecheck` runs TypeScript 7. In a JSDoc comment, lowercase `{object}` is now strict: `{object} cfg` then `cfg.db` is an error. `{Object}` still means "any object", so the stack comments use it everywhere.

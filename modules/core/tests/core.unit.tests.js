@@ -2,6 +2,8 @@
  * Module dependencies.
  */
 import _ from 'lodash';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { jest } from '@jest/globals';
 
@@ -465,6 +467,17 @@ describe('Core unit tests:', () => {
     it('should return URL as-is when globPattern is a URL', async () => {
       const result = await configHelper.getGlobbedPaths('http://example.com/resource');
       expect(result).toContain('http://example.com/resource');
+    });
+
+    it('should return the files of a pattern from Z to A, whatever order glob gives', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'globbed-paths-'));
+      try {
+        ['sample.init.js', 'sample.removal.init.js', 'a.init.js'].forEach((name) => fs.writeFileSync(path.join(dir, name), ''));
+        const result = await configHelper.getGlobbedPaths(`${dir}/*.init.js`);
+        expect(result.map((file) => path.basename(file))).toEqual(['sample.removal.init.js', 'sample.init.js', 'a.init.js']);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it('should apply string excludes when provided to getGlobbedPaths', async () => {
