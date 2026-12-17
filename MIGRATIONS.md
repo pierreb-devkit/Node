@@ -4,6 +4,17 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## A password reset opens no session when sign-in is off (2026-12-17)
+
+- With `config.sign.in: false`, `POST /api/auth/reset` changes the password and answers 200 with `type` and `message` only: no `TOKEN` cookie, no `user`, no `tokenExpiresIn`. A password change by a signed-in user is unchanged.
+- `sign.in: true` (the default): no change.
+
+### Action for downstream
+
+1. A client that reads `user` or `tokenExpiresIn` from this reply accepts a reply without them. Devkit Vue already does.
+
+---
+
 ## An email change asks for the current password (2026-12-16)
 
 - `PUT /api/users` with a new `email` needs `currentPassword` in the body. Missing or wrong, it answers 422 `Current password is incorrect` and saves nothing, the other fields of the request included.
@@ -134,7 +145,7 @@ Breaking changes and upgrade notes for downstream projects.
 ## `sign.in` is read once for every sign-in route (2026-12-12)
 
 - `config.sign.in: false` applies to every sign-in route, local and OAuth (`/api/auth/:strategy` and its callback). The OAuth routes redirect to the front `/token` page with `errorCode: 'SIGNIN_DISABLED'`. `POST /api/auth/signin` keeps the same 404 answer.
-- OAuth does not know in advance whether an account exists, so with `sign.in: false` creating an account through Google or Apple is off too, for an invited user as well. Local signup (with or without an invitation), password reset, password change and sessions already open work as before.
+- OAuth does not know in advance whether an account exists, so with `sign.in: false` creating an account through Google or Apple is off too, for an invited user as well. Local signup (with or without an invitation), password change and sessions already open work as before. Password reset: see the 2026-12-17 entry.
 - `sign.in: true` (the default): no change.
 
 ### Action for downstream

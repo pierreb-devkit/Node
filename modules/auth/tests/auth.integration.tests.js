@@ -1681,6 +1681,25 @@ describe('Auth integration tests:', () => {
       await readToken(result.headers['set-cookie'][0].split(';')[0]).expect(200);
     });
 
+    test('should change the password but open no session when sign.in is off', async () => {
+      const { email } = credentials[0];
+      const newPassword = 'NewP@ss!Word123';
+      await agent.post('/api/auth/forgot').send({ email }).expect(200);
+      const { resetPasswordToken } = await getUserWithResetToken(email);
+
+      config.sign.in = false;
+      try {
+        const result = await request(app).post('/api/auth/reset').send({ token: resetPasswordToken, newPassword }).expect(200);
+        expect(result.body.message).toBe('Password changed successfully');
+        expect(result.headers['set-cookie']).toBeUndefined();
+        expect(result.body.user).toBeUndefined();
+        expect(result.body.tokenExpiresIn).toBeUndefined();
+      } finally {
+        config.sign.in = true;
+      }
+      await request(app).post('/api/auth/signin').send({ email, password: newPassword }).expect(200);
+    });
+
     afterEach(async () => {
       try {
         await UserService.remove(user);
