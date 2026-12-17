@@ -39,7 +39,7 @@ const {
 } = await bootstrapCron({
   /**
    * Gate predicate for this cron — true when the referral program is enabled.
-   * @param {object} config - Loaded app config.
+   * @param {Object} config - Loaded app config.
    * @returns {boolean} True when config.billing.referral.enabled is truthy.
    */
   isEnabled: (config) => Boolean(config?.billing?.referral?.enabled),

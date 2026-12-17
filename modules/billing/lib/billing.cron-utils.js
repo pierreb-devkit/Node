@@ -22,7 +22,7 @@ export const applyJitter = async (maxMs) => {
  * @function bootstrapCron
  * @description Shared bootstrap preamble for billing cron scripts: validates params, loads the standard cron dependencies in parallel, then applies the cron's config gate.
  * @param {object} params
- * @param {(config: object) => boolean} params.isEnabled - Gate predicate; receives the
+ * @param {(config: Object) => boolean} params.isEnabled - Gate predicate; receives the
  *   loaded config and returns true when the cron should proceed. Required — must be a
  *   function, checked before any dynamic import runs.
  * @param {string} params.gateMessage - Logged (via `logger.info`) when the gate is
@@ -40,7 +40,7 @@ export const applyJitter = async (maxMs) => {
  *   or `lockTtlMs` is not a positive finite number. A cron that cannot lock must not
  *   run — failing loudly at startup beats a cron that looks healthy but never locks
  *   anything.
- * @returns {Promise<object|null>} `{ config, mongooseService, logger, applyJitter,
+ * @returns {Promise<Object|null>} `{ config, mongooseService, logger, applyJitter,
  *   acquireLock, releaseLock, LOCK_NAME, LOCK_TTL_MS, ...billingConstants }` when the
  *   gate is open, else `null` (the closed-gate path calls `process.exit(0)` first, so
  *   this return is unreachable in a real run — it only matters to a test that mocks

@@ -15,7 +15,7 @@ import auditMiddleware from './middlewares/audit.middleware.js';
  * `req.organization`) lazily inside the `res.on('finish')` handler,
  * so it is safe to mount here — before route-level auth middleware.
  *
- * @param {object} app - Express application instance
+ * @param {Object} app - Express application instance
  * @returns {Promise<void>}
  */
 export default async (app) => {

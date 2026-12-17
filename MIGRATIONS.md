@@ -4,6 +4,20 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## TypeScript 7, and `ts-jest` is gone (2026-12-17)
+
+- `npm run typecheck` runs TypeScript 7. In a JSDoc comment, lowercase `{object}` is now strict: `{object} cfg` then `cfg.db` is an error. `{Object}` still means "any object", so the stack comments use it everywhere.
+- `ts-jest` refuses TypeScript 7. The stack has no `.ts` file, so Jest runs the code as it is.
+- No runtime change. The comments also pass with TypeScript 5.9.
+
+### Action for downstream
+
+1. In one commit: set `typescript` to `7.0.2` and remove `ts-jest` in `package.json`, and take `scripts/typecheck.js` and `jest.config.js`. A project that edited `jest.config.js` removes `preset: 'ts-jest/presets/default-esm'` and the `ts-jest` key under `globals`, and adds `transform: {}`.
+2. Run `npm run typecheck`. In the project's own modules, write `{Object}` instead of `{object}` where an error shows up.
+3. A project with its own `.ts` files adds a Jest transform for them.
+
+---
+
 ## release and commit tools need Node 26.13.1 or later (2026-12-17)
 
 `semantic-release` 26, `@semantic-release/changelog` 8 and `commitizen` 6 declare Node 26.13 or later (26.13.1 for commitizen). `.nvmrc` stays `26`: run `nvm install 26` to get a recent one. With `engine-strict=true`, `npm ci` fails on an older Node 26. A downstream project bumps `semantic-release` first or in the same commit as the changelog plugin: it needs the core package semantic-release installs. Configuration and release output are the same; the changelog now writes « references » instead of « closes » for an issue a commit only mentions.

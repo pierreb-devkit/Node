@@ -34,7 +34,7 @@ const listExecuted = () =>
  * (#3992). A record in this state was either claimed by a runner still
  * genuinely in flight (another instance mid-deploy), or is crash residue from
  * a hard-killed process.
- * @returns {Promise<Array<object>>} Lean records with all fields (name, status, startedAt, pid, host, ...).
+ * @returns {Promise<Array<Object>>} Lean records with all fields (name, status, startedAt, pid, host, ...).
  */
 const listRunning = () => mongoose.model('Migration').find({ status: 'running' }).lean();
 
@@ -43,7 +43,7 @@ const listRunning = () => mongoose.model('Migration').find({ status: 'running' }
  * @description Fetch a single Migration record by name. Used to re-check a
  * `'running'` claim's live status while polling in `resolveStaleClaims()`.
  * @param {string} name - Migration filename.
- * @returns {Promise<object|null>} Lean record, or null if no longer present (unclaimed).
+ * @returns {Promise<Object|null>} Lean record, or null if no longer present (unclaimed).
  */
 const findByName = (name) => mongoose.model('Migration').findOne({ name }).lean();
 
@@ -56,7 +56,7 @@ const findByName = (name) => mongoose.model('Migration').findOne({ name }).lean(
  * done), which is correct here too — this call represents an already-complete
  * migration, not a claim-in-progress.
  * @param {string} name - Migration filename, unique key for the collection.
- * @returns {Promise<object>} The created Migration document.
+ * @returns {Promise<Object>} The created Migration document.
  */
 const create = (name) => mongoose.model('Migration').create({ name, executedAt: new Date() });
 
@@ -68,7 +68,7 @@ const create = (name) => mongoose.model('Migration').create({ name, executedAt: 
  * forensic context (`pid`, `host`) so a stale claim can be diagnosed later.
  * @param {string} name - Migration filename, unique key for the collection.
  * @param {{pid?: number, host?: string}} [context] - forensic claim context.
- * @returns {Promise<object>} The created Migration document.
+ * @returns {Promise<Object>} The created Migration document.
  */
 const claim = (name, { pid, host } = {}) => {
   const claimedAt = new Date();
@@ -91,7 +91,7 @@ const claim = (name, { pid, host } = {}) => {
  * newer runner) can never overwrite that newer runner's already-`'done'`
  * record — the update simply matches zero documents (#3992 follow-up).
  * @param {string} name - Migration filename.
- * @returns {Promise<object>} Mongo update result.
+ * @returns {Promise<Object>} Mongo update result.
  */
 const markDone = (name) =>
   mongoose.model('Migration').updateOne({ name, status: 'running' }, { $set: { status: 'done', finishedAt: new Date() } });
@@ -105,7 +105,7 @@ const markDone = (name) =>
  * For a runner unclaiming its OWN claim on failure, use {@link deleteClaim}
  * instead so a late failure can never delete a newer runner's record.
  * @param {string} name - Migration filename to delete.
- * @returns {Promise<object>} Mongo deletion result.
+ * @returns {Promise<Object>} Mongo deletion result.
  */
 const deleteByName = (name) => mongoose.model('Migration').deleteOne({ name });
 
@@ -120,7 +120,7 @@ const deleteByName = (name) => mongoose.model('Migration').deleteOne({ name });
  * runner's record (#3992 follow-up).
  * @param {string} name - Migration filename.
  * @param {{pid?: number, host?: string}} [context] - claim ownership context.
- * @returns {Promise<object>} Mongo deletion result.
+ * @returns {Promise<Object>} Mongo deletion result.
  */
 const deleteClaim = (name, { pid, host } = {}) => mongoose.model('Migration').deleteOne({ name, status: 'running', pid, host });
 

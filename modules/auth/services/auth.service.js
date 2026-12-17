@@ -18,6 +18,7 @@ const DUMMY_PASSWORD_HASH = '$2b$10$wotSb2xPb8VF8lpBkulk0.e2xvYvDedhjMyuG/7w3GdP
 /**
  * @desc Local function to removeSensitive data from user
  * @param {Object} user
+ * @param {string[]} [conf] - fields to keep, the default whitelist when absent
  * @return {Object} user
  */
 const removeSensitive = (user, conf) => {

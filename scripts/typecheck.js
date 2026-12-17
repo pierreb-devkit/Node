@@ -1,8 +1,10 @@
 import { readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+// typescript/bin/tsc is not an exported path in TypeScript 7: start from package.json, which is
+const tsc = path.join(path.dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin/tsc');
 const projects = [
   'tsconfig.check.json',
   ...readdirSync('.')
