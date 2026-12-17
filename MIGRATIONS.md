@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## helmet 9 refuses the old HSTS value (2026-12-17)
+
+- helmet 9 checks its options at start-up: an HSTS `maxAge` above 100 years throws, and the app does not start.
+- `lib/services/express.js` used to pass milliseconds (`15778476000`). It passes seconds (`15778476`) since #4462. The other security headers are unchanged.
+
+### Action for downstream
+
+1. Bump `helmet` to `~9.0.0` in `package.json` only together with, or after, the `lib/services/express.js` of this update. helmet 9 with the old file does not start.
+2. A project that sets its own helmet options checks that `maxAge` is in seconds.
+
+---
+
 ## A password reset opens no session when sign-in is off (2026-12-17)
 
 - With `config.sign.in: false`, `POST /api/auth/reset` changes the password and answers 200 with `type` and `message` only: no `TOKEN` cookie, no `user`, no `tokenExpiresIn`. A password change by a signed-in user is unchanged.
