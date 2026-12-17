@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## posthog-node 6: `captureException` takes an object (2026-12-17)
+
+- `lib/services/analytics.js` calls `client.captureException(err, { distinctId, properties })`, the posthog-node 6 form. `AnalyticsService.captureException(err, ctx)` is unchanged.
+- Events are sent to `/i/v1/analytics/events` instead of `/batch/`.
+
+### Action for downstream
+
+1. Bump `posthog-node` to `^6.7.0` in `package.json` in the same commit as this `analytics.js`.
+2. A test that mocks the PostHog client and reads `captureException(err, distinctId, properties)` reads the object instead.
+3. A reverse proxy in front of PostHog that only lets `/batch/` through also lets the new path through.
+
+---
+
 ## helmet 9 refuses the old HSTS value (2026-12-17)
 
 - helmet 9 checks its options at start-up: an HSTS `maxAge` above 100 years throws, and the app does not start.
