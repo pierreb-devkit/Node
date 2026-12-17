@@ -334,6 +334,11 @@ describe('Core integration tests:', () => {
       expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
       expect(res.headers.p3p).toBeUndefined();
     });
+
+    it('sends an HSTS max-age of six months, in seconds', async () => {
+      const res = await request(app).get('/api/auth/config').expect(200);
+      expect(res.headers['strict-transport-security']).toBe('max-age=15778476; includeSubDomains');
+    });
   });
 
   // Mongoose disconnect

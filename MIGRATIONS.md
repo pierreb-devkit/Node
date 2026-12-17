@@ -4,6 +4,48 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## release and commit tools need Node 26.13.1 or later (2026-12-17)
+
+`semantic-release` 26, `@semantic-release/changelog` 8 and `commitizen` 6 declare Node 26.13 or later (26.13.1 for commitizen). `.nvmrc` stays `26`: run `nvm install 26` to get a recent one. With `engine-strict=true`, `npm ci` fails on an older Node 26. A downstream project bumps `semantic-release` first or in the same commit as the changelog plugin: it needs the core package semantic-release installs. Configuration and release output are the same; the changelog now writes « references » instead of « closes » for an issue a commit only mentions.
+
+---
+
+## posthog-node 6: `captureException` takes an object (2026-12-17)
+
+- `lib/services/analytics.js` calls `client.captureException(err, { distinctId, properties })`, the posthog-node 6 form. `AnalyticsService.captureException(err, ctx)` is unchanged.
+- Events are sent to `/i/v1/analytics/events` instead of `/batch/`.
+
+### Action for downstream
+
+1. Bump `posthog-node` to `^6.7.0` in `package.json` in the same commit as this `analytics.js`.
+2. A test that mocks the PostHog client and reads `captureException(err, distinctId, properties)` reads the object instead.
+3. A reverse proxy in front of PostHog that only lets `/batch/` through also lets the new path through.
+
+---
+
+## helmet 9 refuses the old HSTS value (2026-12-17)
+
+- helmet 9 checks its options at start-up: an HSTS `maxAge` above 100 years throws, and the app does not start.
+- `lib/services/express.js` used to pass milliseconds (`15778476000`). It passes seconds (`15778476`) since #4462. The other security headers are unchanged.
+
+### Action for downstream
+
+1. Bump `helmet` to `~9.0.0` in `package.json` only together with, or after, the `lib/services/express.js` of this update. helmet 9 with the old file does not start.
+2. A project that sets its own helmet options checks that `maxAge` is in seconds.
+
+---
+
+## A password reset opens no session when sign-in is off (2026-12-17)
+
+- With `config.sign.in: false`, `POST /api/auth/reset` changes the password and answers 200 with `type` and `message` only: no `TOKEN` cookie, no `user`, no `tokenExpiresIn`. A password change by a signed-in user is unchanged.
+- `sign.in: true` (the default): no change.
+
+### Action for downstream
+
+1. A client that reads `user` or `tokenExpiresIn` from this reply accepts a reply without them. Devkit Vue already does.
+
+---
+
 ## An email change asks for the current password (2026-12-16)
 
 - `PUT /api/users` with a new `email` needs `currentPassword` in the body. Missing or wrong, it answers 422 `Current password is incorrect` and saves nothing, the other fields of the request included.
@@ -134,7 +176,7 @@ Breaking changes and upgrade notes for downstream projects.
 ## `sign.in` is read once for every sign-in route (2026-12-12)
 
 - `config.sign.in: false` applies to every sign-in route, local and OAuth (`/api/auth/:strategy` and its callback). The OAuth routes redirect to the front `/token` page with `errorCode: 'SIGNIN_DISABLED'`. `POST /api/auth/signin` keeps the same 404 answer.
-- OAuth does not know in advance whether an account exists, so with `sign.in: false` creating an account through Google or Apple is off too, for an invited user as well. Local signup (with or without an invitation), password reset, password change and sessions already open work as before.
+- OAuth does not know in advance whether an account exists, so with `sign.in: false` creating an account through Google or Apple is off too, for an invited user as well. Local signup (with or without an invitation), password change and sessions already open work as before. Password reset: see the 2026-12-17 entry.
 - `sign.in: true` (the default): no change.
 
 ### Action for downstream
