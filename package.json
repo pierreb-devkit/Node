@@ -55,7 +55,7 @@
   "dependencies": {
     "@casl/ability": "^7.1.4",
     "bcrypt": "^6.0.0",
-    "bson": "^7.3.4",
+    "bson": "^7.4.0",
     "chalk": "^6.0.1",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
