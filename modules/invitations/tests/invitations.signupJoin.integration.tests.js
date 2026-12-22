@@ -394,6 +394,7 @@ describe('Invitations signup join:', () => {
         const key = `mailused${used}`;
         const { inv, mailed } = await inviteByMail(key);
         expect((await signup(key, used === 'emailed' ? mailed : inv.token)).status).toBe(200);
+        expect((await Invitation.findById(inv._id)).status).toBe('accepted');
         // Free the address, so only the dead invite can refuse the next signups.
         await UserService.remove(await UserService.getBrut({ email: email(key) }));
         config.sign.up = false;
