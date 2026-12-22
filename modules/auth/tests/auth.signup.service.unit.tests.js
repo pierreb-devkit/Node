@@ -489,3 +489,55 @@ describe('auth.signup.service — rollback failures are logged, never swallowed 
     );
   });
 });
+
+describe('auth.signup.service — email proven by the eligibility checker (#4408)', () => {
+  /**
+   * @desc Sign up with a claimed invite, mailer on, and the given `emailProven` answer.
+   * @param {boolean} emailProven - what the checker relays
+   * @param {Object} [deps] - extra mocks for mockSignupServiceDeps
+   * @returns {Promise<Object>} the mocks, the logger, and `run` to start the signup
+   */
+  const setup = async (emailProven, deps = {}) => {
+    const { eligibility, release } = mockEligibilityWithInvite();
+    const relayed = await eligibility.assertSignupEligible();
+    eligibility.assertSignupEligible.mockResolvedValue({ ...relayed, emailProven });
+    const update = deps.update || jest.fn().mockResolvedValue({});
+    const remove = jest.fn().mockResolvedValue({});
+    const verifiedAtProvisioning = [];
+    const handleSignupOrganization = jest.fn(async (user) => {
+      verifiedAtProvisioning.push(user.emailVerified);
+      return { organization: null, abilities: [] };
+    });
+    mockSignupServiceDeps({ config: baseConfig({ sign: { up: false } }), eligibility, update, remove, handleSignupOrganization, mailerConfigured: true });
+    const mails = (await import('../../../lib/helpers/mailer/index.js')).default;
+    const { default: SignupService } = await import('../services/auth.signup.service.js');
+    const body = { email: 'x@y.com', firstName: 'A', lastName: 'B', password: 'P@ss1234!' };
+    return { update, remove, release, mails, verifiedAtProvisioning, run: () => SignupService.signup({ body, query: {} }) };
+  };
+
+  test('proven → verified in the DB and in memory before provisioning, no token, no email', async () => {
+    const { update, mails, verifiedAtProvisioning, run } = await setup(true);
+    const { user } = await run();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(expect.anything(), { emailVerified: true }, 'recover');
+    expect(verifiedAtProvisioning).toEqual([true]);
+    expect(user.emailVerified).toBe(true);
+    expect(mails.sendMail).not.toHaveBeenCalled();
+  });
+
+  test('not proven → verification token and email, as before', async () => {
+    const { update, mails, verifiedAtProvisioning, run } = await setup(false);
+    await run();
+    expect(update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ emailVerificationToken: expect.any(String) }), 'recover');
+    expect(verifiedAtProvisioning).toEqual([false]);
+    expect(mails.sendMail).toHaveBeenCalledWith(expect.objectContaining({ template: 'verify-email' }));
+  });
+
+  test('proven, but the write fails → user removed, invite released, error thrown', async () => {
+    const { remove, release, verifiedAtProvisioning, run } = await setup(true, { update: jest.fn().mockRejectedValue(new Error('db down')) });
+    await expect(run()).rejects.toThrow('db down');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(verifiedAtProvisioning).toEqual([]);
+  });
+});

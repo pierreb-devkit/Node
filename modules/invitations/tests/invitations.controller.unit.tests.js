@@ -5,6 +5,7 @@ const mockService = {
   list: jest.fn(),
   revoke: jest.fn(),
   resend: jest.fn(),
+  link: jest.fn(),
   verify: jest.fn(),
   get: jest.fn(),
   listForOrganization: jest.fn(),
@@ -310,5 +311,27 @@ describe('invitations.controller — organization routes', () => {
       expect(mockService.resend).toHaveBeenCalledWith('i1', owner);
       expect(successInner).toHaveBeenCalledWith({ id: 'i1', status: 'pending' });
     });
+  });
+});
+
+describe('invitations.controller.organizationLink (#4408)', () => {
+  const member = { roles: ['user'] };
+
+  test('responds { url } only', async () => {
+    mockService.link.mockResolvedValue('https://app.test/signup?inviteToken=tok');
+    await controller.organizationLink({ invitation: { id: 'i1', role: 'member' }, user: member, membership: { role: 'admin' } }, makeRes());
+    expect(mockService.link).toHaveBeenCalledWith('i1');
+    expect(successInner).toHaveBeenCalledWith({ url: 'https://app.test/signup?inviteToken=tok' });
+  });
+  test('role ceiling: 403 before the invitation state is read', async () => {
+    await controller.organizationLink({ invitation: { id: 'i1', role: 'owner' }, user: member, membership: { role: 'admin' } }, makeRes());
+    expect(error).toHaveBeenCalledWith(expect.anything(), 403, 'Forbidden', expect.any(String));
+    expect(mockService.link).not.toHaveBeenCalled();
+  });
+  test('passes a service 409 through', async () => {
+    const conflict = Object.assign(new Error('Only pending invitations have a link'), { status: 409 });
+    mockService.link.mockRejectedValue(conflict);
+    await controller.organizationLink({ invitation: { id: 'i1', role: 'member' }, user: member, membership: { role: 'owner' } }, makeRes());
+    expect(errorInner).toHaveBeenCalledWith(conflict);
   });
 });

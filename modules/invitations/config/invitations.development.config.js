@@ -60,7 +60,7 @@ const config = {
       standardHeaders: true,
       legacyHeaders: false,
     },
-    // #4355: organization invites (create + resend under
+    // #4355: organization invites (create + resend + link under
     // /api/organizations/:organizationId/invitations) get their own bucket, so team
     // invites never consume the platform (referral) one. Same shape and defaults;
     // production overrides it in config/defaults/production.config.js.

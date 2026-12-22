@@ -4,16 +4,18 @@
 import request from 'supertest';
 import path from 'path';
 import mongoose from 'mongoose';
+import { inspect } from 'util';
 
 import { beforeAll, afterAll, describe, test, expect, jest } from '@jest/globals';
 import { bootstrap } from '../../../lib/app.js';
 import config from '../../../config/index.js';
 import mails from '../../../lib/helpers/mailer/index.js';
+import logger from '../../../lib/services/logger.js';
 
 /**
  * Organization-targeted invitations — real HTTP routes, real DB.
  *
- * `/api/organizations/:organizationId/invitations[/:invitationId[/resend]]`: an owner or
+ * `/api/organizations/:organizationId/invitations[/:invitationId[/resend|/link]]`: an owner or
  * admin of the org (or a platform admin) invites an email INTO the org with a role, and
  * any owner/admin lists / resends / revokes the org's pending invites. Covers the rights
  * matrix, the role ceiling, org scoping (another org's invite → 404), the platform
@@ -253,6 +255,103 @@ describe('Organization invitations:', () => {
       const invite = await createInvite('mv1');
       expect((await agents.member.delete(orgPath(orgA, `/${invite.id}`))).status).toBe(403);
       expect((await agents.member.post(orgPath(orgA, `/${invite.id}/resend`))).status).toBe(403);
+    });
+  });
+
+  describe('copy link (#4408)', () => {
+    /**
+     * @desc Ask for the link of an invitation of org A.
+     * @param {Object} agent - authenticated agent
+     * @param {Object} invite - invitation document
+     * @returns {Promise<Object>} supertest response
+     */
+    const link = (agent, invite) => agent.post(orgPath(orgA, `/${invite.id}/link`));
+
+    test('owner, org admin and platform admin get { url } with the stored token exactly, no proof', async () => {
+      const invite = await createInvite('ln1');
+      for (const agent of [agents.owner, agents.admin, agents.platform]) {
+        const res = await link(agent, invite);
+        expect(res.status).toBe(200);
+        expect(Object.keys(res.body.data)).toEqual(['url']);
+        const url = new URL(res.body.data.url);
+        expect(url.pathname).toBe('/signup');
+        expect([...url.searchParams.keys()]).toEqual(['inviteToken']);
+        expect(url.searchParams.get('inviteToken')).toBe(invite.token);
+      }
+    });
+
+    test('a plain member, a user of another org → 403; not signed in → 401', async () => {
+      const invite = await createInvite('ln2');
+      expect((await link(agents.member, invite)).status).toBe(403);
+      expect((await link(agents.outsider, invite)).status).toBe(403);
+      expect((await link(request(app), invite)).status).toBe(401);
+    });
+
+    test.each(['admin', 'owner'])('an org admin on an %s invite → 403, the owner gets it', async (role) => {
+      await agents.owner.post(orgPath(orgA)).send({ email: email(`ln3${role}`), role }).expect(200);
+      const invite = await Invitation.findOne({ email: email(`ln3${role}`) });
+      const refused = await link(agents.admin, invite);
+      expect(refused.status).toBe(403);
+      expect(JSON.stringify(refused.body)).not.toContain(invite.token);
+      expect((await link(agents.owner, invite)).status).toBe(200);
+    });
+
+    test('another organization\'s invitation, or a platform invite → 404', async () => {
+      await agents.outsider.post(orgPath(orgB)).send({ email: email('ln4') }).expect(200);
+      expect((await link(agents.owner, await Invitation.findOne({ email: email('ln4') }))).status).toBe(404);
+      await agents.platform.post('/api/invitations').send({ email: email('ln5') }).expect(200);
+      expect((await link(agents.owner, await Invitation.findOne({ email: email('ln5') }))).status).toBe(404);
+    });
+
+    test.each([
+      ['revoked', { status: 'revoked' }],
+      ['accepted', { status: 'accepted', acceptedAt: new Date(), usedAt: new Date() }],
+      ['expired', { expiresAt: new Date(Date.now() - 1000) }],
+      ['mid-claim', { consumingAt: new Date() }],
+    ])('%s → 409', async (state, set) => {
+      const invite = await createInvite(`ln-${state}`);
+      await Invitation.updateOne({ _id: invite._id }, { $set: set });
+      expect((await link(agents.owner, invite)).status).toBe(409);
+    });
+  });
+
+  describe('the token and the mail proof stay out of responses and logs (#4408)', () => {
+    test('create, list, resend: neither in the body; a failed email logs neither', async () => {
+      const lines = [];
+      for (const level of ['info', 'warn', 'error', 'debug']) {
+        jest.spyOn(logger, level).mockImplementation((...args) => { lines.push(inspect(args, { depth: 6 })); });
+      }
+      mails.sendMail.mockClear();
+      mails.sendMail.mockRejectedValueOnce(new Error('smtp down'));
+      const created = await agents.owner.post(orgPath(orgA)).send({ email: email('quiet') }).expect(200);
+      const listed = await agents.owner.get(orgPath(orgA)).expect(200);
+      const resent = await agents.owner.post(orgPath(orgA, `/${created.body.data.id}/resend`)).expect(200);
+      mails.sendMail.mockRejectedValueOnce(new Error('smtp down'));
+      const failed = await agents.owner.post(orgPath(orgA, `/${created.body.data.id}/resend`)).expect(500);
+      await agents.owner.post(orgPath(orgA, `/${created.body.data.id}/link`)).expect(200);
+
+      const { token } = await Invitation.findById(created.body.data.id);
+      const [sent, resentValue] = mails.sendMail.mock.calls.map(([mail]) => new URL(mail.params.url).searchParams.get('inviteToken'));
+      const proof = sent.split('.')[1];
+      expect(proof).toMatch(/^[0-9a-f]{64}$/);
+      // Resend sends the very same link, proof included.
+      expect(resentValue).toBe(sent);
+
+      const bodies = [created, listed, resent, failed].map((r) => JSON.stringify(r.body));
+      expect(lines.join()).toContain('smtp down');
+      for (const text of [...bodies, ...lines]) {
+        expect(text).not.toContain(token);
+        expect(text).not.toContain(proof);
+      }
+    });
+
+    test('a platform invite email carries the plain token', async () => {
+      mails.sendMail.mockClear();
+      const created = await agents.platform.post('/api/invitations').send({ email: email('plainmail') }).expect(200);
+      await agents.platform.post(`/api/invitations/${created.body.data.id}/resend`).expect(200);
+      const { token } = await Invitation.findById(created.body.data.id);
+      const values = mails.sendMail.mock.calls.map(([mail]) => new URL(mail.params.url).searchParams.get('inviteToken'));
+      expect(values).toEqual([token, token]);
     });
   });
 

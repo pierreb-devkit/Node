@@ -103,7 +103,8 @@ const signup = async (req) => {
   // checker resolves the email-pinned invite, atomically CLAIMS it when required
   // (closed signup) or opted into (open signup + `invitations.userFacing`, #3981;
   // a lost claim race there downgrades to unclaimed instead of blocking signup —
-  // see invitations.init.js), and RETURNS `{ invite, claimed, finalize, release }`,
+  // see invitations.init.js), and RETURNS
+  // `{ invite, claimed, emailProven, finalize, release }`,
   // which auth relays back here verbatim (opaque result) so this service can
   // canonicalize the account email + finalize/release the invite below.
   // E4: cap is computed by computeSignupCapacity (single source of truth shared
@@ -288,7 +289,21 @@ const signup = async (req) => {
 
   // Handle email verification — rollback user on failure to avoid orphaned accounts
   try {
-    if (isMailerConfigured()) {
+    if (eligibility?.emailProven || (!isMailerConfigured() && !invite)) {
+      // Verified with no verification email, in two cases:
+      // - the checker says this signup already proved it controls the address (#4408: it
+      //   opened the invite email, and the account email is pinned to that invite above);
+      // - no mailer configured, so dev/test are not blocked.
+      // E6: any other INVITE-created account is NOT auto-verified, even with the mailer
+      // off. The token alone proves the INVITER knew the address, not that the SIGNER
+      // controls it (the inviter may have copied the link): it follows the normal
+      // verification path (it just won't receive the email when the mailer is off, same
+      // as any account).
+      // Set in the DB and on the in-memory user: org provisioning below reads the latter.
+      const brutUser = await UserService.getBrut({ id: user.id });
+      await UserService.update(brutUser, { emailVerified: true }, 'recover');
+      user.emailVerified = true;
+    } else if (isMailerConfigured()) {
       // Generate verification token and persist it
       const verificationToken = crypto.randomBytes(20).toString('hex');
       const brutUser = await UserService.getBrut({ id: user.id });
@@ -301,15 +316,6 @@ const signup = async (req) => {
         logger.warn('auth.signup: verification email failed', { message: err?.message, stack: err?.stack });
         return UserService.releaseMailToken(user.id, 'emailVerification', verificationToken);
       });
-    } else if (!invite) {
-      // No mailer configured — auto-verify so dev/test are not blocked.
-      // E6: do NOT auto-verify an INVITE-created account even with the mailer off.
-      // The token proves the INVITER knew the address, not that the SIGNER controls
-      // it — an invited account must follow the normal verification path (it just
-      // won't receive the email when the mailer is off, same as any account).
-      const brutUser = await UserService.getBrut({ id: user.id });
-      await UserService.update(brutUser, { emailVerified: true }, 'recover');
-      user.emailVerified = true;
     }
   } catch (verifyErr) {
     await removeUser(user, 'email verification');

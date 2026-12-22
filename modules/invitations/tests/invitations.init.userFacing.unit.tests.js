@@ -13,6 +13,7 @@ const mockService = {
   assertInvited: jest.fn(),
   assertInvitedByEmail: jest.fn(),
   claim: jest.fn(),
+  provesEmail: jest.fn(),
   finalize: jest.fn(),
   accept: jest.fn(),
   release: jest.fn(),

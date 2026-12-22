@@ -159,7 +159,7 @@ paths:
         Emails a signup link (`org-invite` template). Role defaults to `member`; only an owner
         or a platform admin may invite an `admin`/`owner`. Same guards as a platform invite:
         an existing account → 422 (add them as a member instead), one live invite per email
-        platform-wide → 409. The token is never returned on this route.
+        platform-wide → 409. The token is never returned on this route (see `/link`).
       requestBody:
         required: true
         content:
@@ -252,6 +252,55 @@ paths:
           description: Invitation is no longer pending
         '422':
           description: Email sending is not configured
+
+  /api/organizations/{organizationId}/invitations/{invitationId}/link:
+    post:
+      tags:
+        - Invitations
+      summary: Get the signup link of a pending invitation, to copy (org owner/admin or platform admin — JWT cookie)
+      description: >
+        The link opens the same single-use, expiring invitation as the invite email. A person who
+        signs up with email + password through a copied link must still confirm the invited address
+        before joining; the link of the invite email skips that step.
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: invitationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The signup link
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [url]
+                        properties:
+                          url:
+                            type: string
+                            format: uri
+                            example: https://app.example.com/signup?inviteToken=0123456789abcdef0123456789abcdef01234567
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not an owner/admin of this organization, or the invitation role is above the caller's ceiling
+        '404':
+          description: Organization or invitation not found (an invitation of another organization reads as 404)
+        '409':
+          description: Invitation is no longer pending, has expired, or is being used by a signup
+        '429':
+          description: Too many requests
 
 components:
   schemas:

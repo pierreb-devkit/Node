@@ -10,6 +10,7 @@ import { beforeAll, afterAll, beforeEach, afterEach, describe, test, expect, jes
 import { bootstrap } from '../../../lib/app.js';
 import config from '../../../config/index.js';
 import mails from '../../../lib/helpers/mailer/index.js';
+import { withMailProof } from '../lib/invitations.mailProof.js';
 
 /**
  * Signup join — real HTTP routes, real DB.
@@ -17,7 +18,7 @@ import mails from '../../../lib/helpers/mailer/index.js';
  * A person signing up through an ORGANIZATION invitation joins that organization with the
  * invited role: no personal workspace, no signup grant (no org created by them), current
  * organization = the org. Matrix: local token × {verification off, strict + mailer (join at
- * verifyEmail)}, open vs closed signup, OAuth with and without the invite link, revoked / expired /
+ * signup from the invite email, at verifyEmail from a copied link)}, open vs closed signup, OAuth with and without the invite link, revoked / expired /
  * already-claimed token, org removed before the join. The platform (no-org) invite is unchanged.
  */
 describe('Invitations signup join:', () => {
@@ -230,7 +231,7 @@ describe('Invitations signup join:', () => {
       jest.spyOn(mails, 'sendMail').mockResolvedValue({ accepted: ['x'] });
     });
 
-    test('nothing joins at signup (never auto-verified); the join happens at verifyEmail', async () => {
+    test('copied link (plain token): nothing joins at signup, not verified; the join happens at verifyEmail', async () => {
       const inv = await invite('strict', 'admin');
       config.sign.up = false;
       const res = await signup('strict', inv.token);
@@ -268,6 +269,154 @@ describe('Invitations signup join:', () => {
       await request(app).post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(200);
       const after = await MembershipRepository.list({ userId: user._id });
       expect(after.some((m) => String(m.organizationId?._id || m.organizationId) === String(orgId))).toBe(false);
+    });
+
+    describe('from the invite email (#4408)', () => {
+      /**
+       * @desc Invite `key` and read the `inviteToken` value of the email that was sent.
+       * @param {string} key - fixture key
+       * @param {string} [role] - invited role
+       * @returns {Promise<{inv: Object, mailed: string}>} the invitation and the emailed value
+       */
+      const inviteByMail = async (key, role) => {
+        const inv = await invite(key, role);
+        const [mail] = mails.sendMail.mock.calls.map(([m]) => m).filter((m) => m.to === email(key));
+        return { inv, mailed: new URL(mail.params.url).searchParams.get('inviteToken') };
+      };
+
+      /**
+       * @desc Templates of the emails sent to `key`.
+       * @param {string} key - fixture key
+       * @returns {string[]} template names
+       */
+      const templatesTo = (key) => mails.sendMail.mock.calls.map(([m]) => m).filter((m) => m.to === email(key)).map((m) => m.template);
+
+      /**
+       * @desc Assert the account exists, is not verified, was sent the verification email, and joined nothing.
+       * @param {string} key - fixture key
+       * @returns {Promise<Object>} the user (brut)
+       */
+      const expectUnproven = async (key) => {
+        const user = await UserService.getBrut({ email: email(key) });
+        expect(user.emailVerified).toBe(false);
+        expect(user.emailVerificationToken).toBeTruthy();
+        expect(await MembershipRepository.list({ userId: user._id })).toHaveLength(0);
+        expect(templatesTo(key)).toContain('verify-email');
+        return user;
+      };
+
+      test.each([['open', true], ['closed', false]])('%s signup → verified, active member at once, no verification email', async (label, up) => {
+        const key = `mail${label}`;
+        const { inv, mailed } = await inviteByMail(key, 'admin');
+        config.sign.up = up;
+        const res = await signup(key, mailed);
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ joined: true, emailVerificationRequired: false });
+        expect(res.body.user.emailVerified).toBe(true);
+        const user = await expectJoined(key, 'admin');
+        expect(user.emailVerified).toBe(true);
+        expect(user.emailVerificationToken ?? null).toBeNull();
+        expect(templatesTo(key)).toEqual(['org-invite']);
+        expect((await Invitation.findById(inv._id)).status).toBe('accepted');
+      });
+
+      test('the public verify accepts the emailed value and never echoes it', async () => {
+        const { mailed } = await inviteByMail('mailverify');
+        const res = await request(app).get(`/api/invitations/verify/${mailed}`).expect(200);
+        expect(res.body.data).toEqual({ valid: true, email: email('mailverify'), organization: { name: org.name } });
+      });
+
+      test('a forged proof → the invite works, the email check stays', async () => {
+        const { inv } = await inviteByMail('mailforged', 'admin');
+        const res = await signup('mailforged', `${inv.token}.${'0'.repeat(64)}`);
+        expect(res.status).toBe(200);
+        expect(res.body.emailVerificationRequired).toBe(true);
+        const user = await expectUnproven('mailforged');
+        await request(app).post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(200);
+        await expectJoined('mailforged', 'admin');
+      });
+
+      test('the proof of another invite → not verified', async () => {
+        const { mailed } = await inviteByMail('mailother');
+        const { inv } = await inviteByMail('mailtarget');
+        expect((await signup('mailtarget', `${inv.token}.${mailed.split('.')[1]}`)).status).toBe(200);
+        await expectUnproven('mailtarget');
+      });
+
+      test('the emailed value of another person → not honored for this address', async () => {
+        const { inv, mailed } = await inviteByMail('mailowner');
+        expect((await signup('mailthief', mailed)).status).toBe(200);
+        await expectUnproven('mailthief');
+        expect((await Invitation.findById(inv._id)).status).toBe('pending');
+      });
+
+      test('a well-formed proof on a platform invite → not verified', async () => {
+        const inv = await InvitationRepository.create({
+          email: email('mailplatform'), token: `ptok-${suffix}`, expiresAt: new Date(Date.now() + 3600000), invitedBy: owner.id,
+        });
+        config.sign.up = false;
+        expect((await signup('mailplatform', withMailProof(inv))).status).toBe(200);
+        expect((await Invitation.findById(inv._id)).status).toBe('accepted');
+        await expectUnproven('mailplatform');
+      });
+
+      test('a lost claim race → plain signup, not verified', async () => {
+        const { inv, mailed } = await inviteByMail('mailrace');
+        const { claim } = InvitationRepository;
+        // Another request claims the invite between the lookup and the claim of this one.
+        jest.spyOn(InvitationRepository, 'claim').mockImplementationOnce(async (token) => {
+          await claim(token);
+          return claim(token);
+        });
+        expect((await signup('mailrace', mailed)).status).toBe(200);
+        await expectUnproven('mailrace');
+        expect((await Invitation.findById(inv._id)).status).toBe('pending');
+      });
+
+      test('a repeated inviteToken parameter (array) → not a token, not verified', async () => {
+        const { inv, mailed } = await inviteByMail('mailarray');
+        expect((await signup('mailarray', `${mailed}&inviteToken=${mailed}`)).status).toBe(200);
+        await expectUnproven('mailarray');
+        expect((await Invitation.findById(inv._id)).status).toBe('pending');
+      });
+
+      test('emailVerified in the signup body is refused, no account', async () => {
+        const { inv } = await inviteByMail('mailbody');
+        userKeys.add('mailbody');
+        await request(app)
+          .post(`/api/auth/signup?inviteToken=${inv.token}`)
+          .send({ firstName: 'mailbody', lastName: 'Tester', email: email('mailbody'), password, emailVerified: true })
+          .expect(422);
+        expect(await UserService.getBrut({ email: email('mailbody') })).toBeFalsy();
+      });
+
+      test.each(['emailed', 'copied'])('one link used (%s) → both links are dead', async (used) => {
+        const key = `mailused${used}`;
+        const { inv, mailed } = await inviteByMail(key);
+        expect((await signup(key, used === 'emailed' ? mailed : inv.token)).status).toBe(200);
+        // Free the address, so only the dead invite can refuse the next signups.
+        await UserService.remove(await UserService.getBrut({ email: email(key) }));
+        config.sign.up = false;
+        for (const value of [mailed, inv.token]) {
+          const verified = await request(app).get(`/api/invitations/verify/${value}`).expect(200);
+          expect(verified.body.data.valid).toBe(false);
+          expect((await signup(key, value)).status).toBe(404);
+        }
+      });
+
+      test.each(['revoked', 'expired'])('%s invite → both links are dead', async (state) => {
+        const key = `mail${state}`;
+        const { inv, mailed } = await inviteByMail(key);
+        if (state === 'revoked') await ownerAgent.delete(`/api/organizations/${orgId}/invitations/${inv._id}`).expect(200);
+        else await Invitation.updateOne({ _id: inv._id }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+        config.sign.up = false;
+        for (const value of [mailed, inv.token]) {
+          const verified = await request(app).get(`/api/invitations/verify/${value}`).expect(200);
+          expect(verified.body.data.valid).toBe(false);
+          expect((await signup(key, value)).status).toBe(404);
+        }
+        expect(await UserService.getBrut({ email: email(key) })).toBeFalsy();
+      });
     });
 
     describe('a former member', () => {
@@ -477,16 +626,25 @@ describe('Invitations signup join:', () => {
      * @param {string[]} [extraCookies] - cookies the browser adds on the callback
      * @returns {Promise<Object>} supertest response of the callback
      */
-    const oauthSignup = async (key, token, strategy = 'google', extraCookies = []) => {
+    const oauthRoundTrip = async (key, token, strategy = 'google', extraCookies = []) => {
       userKeys.add(key);
       profile = { key, email: email(key) };
       const begin = await request(app).get(`/api/auth/${strategy}${token ? `?inviteToken=${token}` : ''}`).expect(302);
       const kept = begin.headers['set-cookie'].map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
       const cookies = [...kept, ...extraCookies];
       const state = new URL(begin.headers.location).searchParams.get('state');
-      const res = strategy === 'apple'
+      return strategy === 'apple'
         ? await request(app).post('/api/auth/apple/callback').type('form').set('Cookie', cookies).send({ code: 'abc', state, user: JSON.stringify({ name: { firstName: key, lastName: 'OAuth' }, email: email(key) }) })
         : await request(app).get(`/api/auth/google/callback?code=abc&state=${state}`).set('Cookie', cookies);
+    };
+
+    /**
+     * @desc oauthRoundTrip, asserted to end signed in.
+     * @param {...*} args - see oauthRoundTrip
+     * @returns {Promise<Object>} supertest response of the callback
+     */
+    const oauthSignup = async (...args) => {
+      const res = await oauthRoundTrip(...args);
       expect(res.status).toBe(302);
       expect(res.headers['set-cookie'].some((c) => c.startsWith('TOKEN='))).toBe(true);
       expect(res.headers['set-cookie'].some((c) => c.startsWith('OAUTH_INVITE=;'))).toBe(true);
@@ -521,6 +679,28 @@ describe('Invitations signup join:', () => {
       await oauthSignup(key, inv.token, strategy);
       await expectJoined(key, 'admin');
       expect((await Invitation.findById(inv._id)).status).toBe('accepted');
+    });
+
+    test.each(['google', 'apple'])('%s, from the invite email (token + mail proof) → joins at once, nothing pending', async (strategy) => {
+      const key = `oauthmail${strategy}`;
+      const inv = await invite(key, 'admin');
+      await oauthSignup(key, withMailProof(inv), strategy);
+      await expectJoined(key, 'admin');
+      expect((await Invitation.findById(inv._id)).status).toBe('accepted');
+    });
+
+    test('signup through a copied link, then Google on the same address → refused while unverified', async () => {
+      jest.spyOn(mails, 'isConfigured').mockReturnValue(true);
+      jest.spyOn(mails, 'sendMail').mockResolvedValue({ accepted: ['x'] });
+      const inv = await invite('oauthsquat');
+      expect((await signup('oauthsquat', inv.token)).status).toBe(200);
+      const res = await oauthRoundTrip('oauthsquat');
+      expect(res.status).toBe(302);
+      expect((res.headers['set-cookie'] || []).some((c) => c.startsWith('TOKEN='))).toBe(false);
+      const user = await UserService.getBrut({ email: email('oauthsquat') });
+      expect(user.emailVerified).toBe(false);
+      expect(user.additionalProvidersData?.google).toBeUndefined();
+      expect(await MembershipRepository.list({ userId: user._id })).toHaveLength(0);
     });
 
     test('from the invite link, open signup → the user joins', async () => {

@@ -4,7 +4,7 @@
 import { jest, describe, test, expect } from '@jest/globals';
 
 /**
- * Limiter wiring (#4355): organization invite create + resend use their own
+ * Limiter wiring (#4355): organization invite create + resend + link use their own
  * `organizationInvitationsCreate` bucket, platform create keeps `invitationsCreate`.
  * Every dependency is mocked with a named sentinel so the registered middleware
  * stacks can be read back from a fake Express app.
@@ -69,6 +69,7 @@ describe('invitations routes — limiter wiring (#4355):', () => {
   test.each([
     ['POST /api/organizations/:organizationId/invitations'],
     ['POST /api/organizations/:organizationId/invitations/:invitationId/resend'],
+    ['POST /api/organizations/:organizationId/invitations/:invitationId/link'],
   ])('%s uses its own organizationInvitationsCreate bucket', (key) => {
     const stack = stacks[key];
     expect(stack).toContain('limiter:organizationInvitationsCreate');
