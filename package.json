@@ -83,7 +83,7 @@
     "passport-google-oauth20": "^2.0.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0",
-    "posthog-node": "^6.10.3",
+    "posthog-node": "^6.13.1",
     "resend": "^6.48.0",
     "sharp": "^0.35.6",
     "snyk": "^1.1305.2",
