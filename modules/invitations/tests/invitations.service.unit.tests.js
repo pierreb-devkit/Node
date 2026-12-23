@@ -42,6 +42,7 @@ jest.unstable_mockModule('../../../config/index.js', () => ({
   default: {
     sign: { inviteExpiresInDays: 14 },
     app: { title: 'Test App', contact: 'contact@test.com' },
+    jwt: { secret: 'test-secret' },
     // #3986: stack default OFF (mirrors production config/index.js absent/null shape).
     invitations: { maxLifetime: null },
   },
@@ -64,6 +65,7 @@ const InvitationRepository = (await import('../repositories/invitations.reposito
 const InvitationService = (await import('../services/invitations.service.js')).default;
 // Real events singleton — the service emits on it; we spy to assert the payload.
 const invitationEvents = (await import('../lib/invitations.events.js')).default;
+const { withMailProof } = await import('../lib/invitations.mailProof.js');
 // Mocked config singleton — mutated per-test for the #3986 lifetime-cap describe block
 // (mirrors how integration tests flip config.sign.up/cap, kept + restored per test).
 const config = (await import('../../../config/index.js')).default;
@@ -646,7 +648,7 @@ describe('InvitationService — organization invites', () => {
     expect(mail.to).toBe('new@acme.test');
     expect(mail.subject).toBe("You're invited to join Acme Org on Test App");
     expect(mail.params).toEqual({
-      url: expect.stringMatching(/^http:\/\/localhost:3000\/signup\?inviteToken=[0-9a-f]+$/),
+      url: expect.stringMatching(/^http:\/\/localhost:3000\/signup\?inviteToken=[0-9a-f]{40}\.[0-9a-f]{64}$/),
       orgName: 'Acme Org',
       inviterName: 'Olga Owner',
     });
@@ -687,7 +689,7 @@ describe('InvitationService — organization invites', () => {
     expect(mockOrganizationsService.get).toHaveBeenCalledWith('org1');
     const mail = mockMailer.sendMail.mock.calls[0][0];
     expect(mail.template).toBe('org-invite');
-    expect(mail.params).toEqual({ url: 'http://localhost:3000/signup?inviteToken=tok-o', orgName: 'Acme Org', inviterName: 'Ada Admin' });
+    expect(mail.params).toEqual({ url: expect.stringMatching(/^http:\/\/localhost:3000\/signup\?inviteToken=tok-o\.[0-9a-f]{64}$/), orgName: 'Acme Org', inviterName: 'Ada Admin' });
   });
 });
 
@@ -709,6 +711,56 @@ describe('InvitationService.verify', () => {
   test('invalid token → { valid:false, email:null, organization:null }', async () => {
     InvitationRepository.findByToken.mockResolvedValue(null);
     await expect(InvitationService.verify('nope')).resolves.toEqual({ valid: false, email: null, organization: null });
+  });
+});
+
+describe('InvitationService — token with a mail proof (#4408)', () => {
+  const invite = { id: 'oi1', email: 'a@b.co', token: 'tok', status: 'pending', expiresAt: new Date(Date.now() + 3600000), organizationId: 'org1' };
+  const proven = withMailProof(invite);
+
+  test('every lookup reads the plain token, whatever follows it', async () => {
+    InvitationRepository.findByToken.mockResolvedValue(invite);
+    InvitationRepository.claim.mockResolvedValue(invite);
+    for (const value of ['tok', proven, 'tok.bad', 'tok.a.b', 'tok.']) {
+      expect(await InvitationService.findValid(value)).toBe(invite);
+      expect(await InvitationService.assertInvited({ token: value, email: 'a@b.co' })).toBe(invite);
+      expect(await InvitationService.claim(value)).toBe(invite);
+    }
+    expect(new Set(InvitationRepository.findByToken.mock.calls.flat())).toEqual(new Set(['tok']));
+    expect(new Set(InvitationRepository.claim.mock.calls.flat())).toEqual(new Set(['tok']));
+  });
+
+  test('claim refuses a value that carries no token, without reaching the database', async () => {
+    await expect(InvitationService.claim({ $gt: '' })).rejects.toMatchObject({ status: 422 });
+    expect(InvitationRepository.claim).not.toHaveBeenCalled();
+  });
+
+  test('provesEmail: only the proof of this organization invite', () => {
+    expect(InvitationService.provesEmail(invite, proven)).toBe(true);
+    expect(InvitationService.provesEmail(invite, 'tok')).toBe(false);
+    expect(InvitationService.provesEmail({ ...invite, id: 'oi2' }, proven)).toBe(false);
+    // A platform invite proves nothing, even with a well-formed proof.
+    expect(InvitationService.provesEmail({ ...invite, organizationId: null }, proven)).toBe(false);
+  });
+});
+
+describe('InvitationService.link (#4408)', () => {
+  const pending = { id: 'oi1', token: 'tok-l', status: 'pending', expiresAt: new Date(Date.now() + 3600000), organizationId: 'org1' };
+
+  test('returns the signup URL with the plain token, no proof', async () => {
+    InvitationRepository.get.mockResolvedValue(pending);
+    await expect(InvitationService.link('oi1')).resolves.toBe('http://localhost:3000/signup?inviteToken=tok-l');
+  });
+
+  test.each([
+    ['accepted', { ...pending, status: 'accepted' }],
+    ['revoked', { ...pending, status: 'revoked' }],
+    ['expired', { ...pending, expiresAt: new Date(Date.now() - 1000) }],
+    ['mid-claim', { ...pending, consumingAt: new Date() }],
+    ['gone', null],
+  ])('%s → 409', async (_label, invitation) => {
+    InvitationRepository.get.mockResolvedValue(invitation);
+    await expect(InvitationService.link('oi1')).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
   });
 });
 

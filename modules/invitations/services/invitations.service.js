@@ -10,6 +10,7 @@ import OrganizationsCrudService from '../../organizations/services/organizations
 import MembershipService from '../../organizations/services/organizations.membership.service.js';
 import { MEMBERSHIP_ROLES } from '../../organizations/lib/organizations.constants.js';
 import invitationEvents from '../lib/invitations.events.js';
+import { withMailProof, parseInviteToken, hasMailProof } from '../lib/invitations.mailProof.js';
 import config from '../../../config/index.js';
 import mails from '../../../lib/helpers/mailer/index.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
@@ -27,11 +28,20 @@ const targetOrganization = (invitation) =>
   (invitation.organizationId ? OrganizationsCrudService.get(invitation.organizationId) : Promise.resolve(null));
 
 /**
+ * @desc The signup page URL of an invitation, the one format of the emailed and the copied link.
+ * @param {String} inviteToken - the token, with its mail proof for an organization invite email only
+ * @returns {String} the signup URL
+ */
+const signupUrl = (inviteToken) => `${getBaseUrl()}/signup?inviteToken=${inviteToken}`;
+
+/**
  * @desc Build the invite email payload for an invitation. Shared by create()
  * (fire-and-forget) and resend() (awaited) so the template, subject and link format
  * can never drift between the two send sites. A platform invite gets `signup-invite`;
  * an organization invite (organization given) gets `org-invite`, naming the org and
- * the inviter. Both link to `/signup?inviteToken=…`.
+ * the inviter. Both link to `/signup?inviteToken=…`; the organization one adds the mail
+ * proof to the token (#4408), which is what lets the invitee skip the second email check.
+ * This payload goes to the mailer ONLY: never return or log it.
  * @param {Object} invitation - persisted invitation (email + token)
  * @param {Object} [target] - organization invite context
  * @param {Object} [target.organization] - the target organization (name read)
@@ -39,14 +49,13 @@ const targetOrganization = (invitation) =>
  * @returns {Object} sendMail arguments
  */
 const inviteMailPayload = (invitation, { organization, inviter } = {}) => {
-  const url = `${getBaseUrl()}/signup?inviteToken=${invitation.token}`;
   const appName = mails.getBrand().name;
   if (!organization) {
     return {
       template: 'signup-invite',
       to: invitation.email,
       subject: `You're invited to ${appName}`,
-      params: { url },
+      params: { url: signupUrl(invitation.token) },
     };
   }
   const inviterName = [inviter?.firstName, inviter?.lastName].filter(Boolean).join(' ');
@@ -54,7 +63,7 @@ const inviteMailPayload = (invitation, { organization, inviter } = {}) => {
     template: 'org-invite',
     to: invitation.email,
     subject: `You're invited to join ${organization.name} on ${appName}`,
-    params: { url, orgName: organization.name, inviterName },
+    params: { url: signupUrl(withMailProof(invitation)), orgName: organization.name, inviterName },
   };
 };
 
@@ -202,13 +211,14 @@ const isUsable = (invite) => {
  * token. When `email` is supplied, the invite's pinned email must match
  * (case-insensitive). Lazily sweeps stale claims first so a crashed prior signup
  * cannot leave the invite permanently unusable (E2 recovery).
- * @param {String} token
+ * @param {String} inviteToken - as presented: the token, with or without its mail proof
  * @param {String} [email]
  * @returns {Promise<Object|null>}
  */
-const findValid = async (token, email) => {
-  // The token comes from the request (query, body, cookie): only a string is a token.
-  if (!token || typeof token !== 'string') return null;
+const findValid = async (inviteToken, email) => {
+  // The value comes from the request (query, body, cookie): only a string holds a token.
+  const token = parseInviteToken(inviteToken);
+  if (!token) return null;
   await sweepStaleClaims();
   const invite = await InvitationRepository.findByToken(token);
   if (!isUsable(invite)) return null;
@@ -273,12 +283,14 @@ const assertInvitedByEmail = async ({ email } = {}) => findValidByEmail(email);
  * created. Stamps `consumingAt` so a replay / concurrent accept / email-resolved
  * path sees it as in-flight (invalid). Throws 422 when the invite is no longer
  * claimable (already claimed/used/revoked) — the replay / double-accept guard.
- * @param {String} token - the token whose invite was resolved by assertInvited
+ * @param {String} inviteToken - the value whose invite was resolved by assertInvited (the
+ *   token, with or without its mail proof)
  * @returns {Promise<Object>} the claimed invite document
  * @throws {AppError} 422 when the invite cannot be claimed
  */
-const claim = async (token) => {
-  const claimed = await InvitationRepository.claim(token);
+const claim = async (inviteToken) => {
+  const token = parseInviteToken(inviteToken);
+  const claimed = token ? await InvitationRepository.claim(token) : null;
   if (!claimed) {
     throw new AppError('invitation is no longer valid', {
       status: 422,
@@ -288,6 +300,16 @@ const claim = async (token) => {
   }
   return claimed;
 };
+
+/**
+ * @desc Whether the presented value proves the person opened the invite EMAIL (#4408), hence
+ * controls the invited address. Organization invites only: a platform invite email carries no
+ * proof, and its token is known to the inviter. The caller must also have CLAIMED the invite.
+ * @param {Object} invite - the resolved invite
+ * @param {String} inviteToken - the value presented by the signup
+ * @returns {Boolean}
+ */
+const provesEmail = (invite, inviteToken) => Boolean(invite.organizationId) && hasMailProof(inviteToken, invite);
 
 /**
  * @desc E2 — finalize a claimed invite on FULL signup success: mark accepted, record
@@ -485,7 +507,7 @@ const revokeForMember = (organizationId, userId) => InvitationRepository.revokeA
  * @desc Public verify (`GET /api/invitations/verify/:token`): whether the token is a
  * valid invite, its pinned email, and — for an organization invite — the org's NAME only
  * (`organization: { name }`, else null). A removed org reads as null.
- * @param {String} token
+ * @param {String} token - as presented: the token, with or without its mail proof
  * @returns {Promise<{valid: boolean, email: (string|null), organization: ({name: string}|null)}>}
  */
 const verify = async (token) => {
@@ -583,6 +605,27 @@ const resend = async (id, inviter) => {
   return invitation;
 };
 
+/**
+ * @desc The signup link of an invitation, for an owner/admin to copy (#4408). It carries the
+ * token ALONE, never the mail proof: whoever holds a copied link has not shown that they own
+ * the invited address, so their signup keeps the email check.
+ * @param {String} id - invitation id
+ * @returns {Promise<String>} the signup URL
+ * @throws {AppError} 409 when the invitation is not pending, has expired or is being used by a signup
+ */
+const link = async (id) => {
+  await sweepStaleClaims();
+  const invitation = await InvitationRepository.get(id);
+  if (!isUsable(invitation)) {
+    throw new AppError('Only pending invitations have a link', {
+      status: 409,
+      code: 'CONFLICT',
+      details: { message: 'Only pending invitations have a link.' },
+    });
+  }
+  return signupUrl(invitation.token);
+};
+
 export default {
   create,
   findValid,
@@ -590,6 +633,7 @@ export default {
   assertInvited,
   assertInvitedByEmail,
   claim,
+  provesEmail,
   finalize,
   accept,
   offerMembership,
@@ -603,6 +647,7 @@ export default {
   get,
   revoke,
   resend,
+  link,
   findAccepted,
   findByAcceptedUserId,
   resolveSignupMembership,

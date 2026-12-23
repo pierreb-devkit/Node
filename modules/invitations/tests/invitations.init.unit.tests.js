@@ -19,6 +19,7 @@ const mockService = {
   assertInvited: jest.fn(),
   assertInvitedByEmail: jest.fn(),
   claim: jest.fn(),
+  provesEmail: jest.fn(),
   finalize: jest.fn(),
   accept: jest.fn(),
   offerMembership: jest.fn(),
@@ -217,12 +218,32 @@ describe('invitations.init — signup join', () => {
     expect(result.invite).toBe(invite);
   });
 
+  test.each([[true, true], [true, false], [false, true], [false, false]])('emailProven follows the mail proof once claimed (open signup: %s, proof: %s)', async (signupOpen, proven) => {
+    const invite = { id: 'i9', email: 'a@b.co', organizationId: 'org1' };
+    mockService.assertInvited.mockResolvedValue(invite);
+    mockService.provesEmail.mockReturnValue(proven);
+    const req = { query: { inviteToken: 'tok.proof' }, body: { email: 'a@b.co' } };
+    const result = await Eligibility.assertSignupEligible({ email: 'a@b.co', body: req.body, req, signupOpen });
+    expect(mockService.provesEmail).toHaveBeenCalledWith(invite, 'tok.proof');
+    expect(result).toMatchObject({ claimed: true, emailProven: proven });
+  });
+
+  test('OAuth never relays emailProven (the provider verifies the email)', async () => {
+    mockService.assertInvited.mockResolvedValue({ id: 'i9', email: 'v@b.co', organizationId: 'org1' });
+    mockService.provesEmail.mockReturnValue(true);
+    const result = await Eligibility.assertSignupEligible({ email: 'v@b.co', oauth: { emailVerifiedByProvider: true, inviteToken: 'tok.proof' }, signupOpen: true });
+    expect(result.emailProven).toBe(false);
+  });
+
   test('OPEN signup: a lost claim race on an org invite downgrades to unclaimed (never blocks open signup)', async () => {
+    mockService.provesEmail.mockReturnValue(true);
     mockService.assertInvited.mockResolvedValue({ id: 'i9', email: 'a@b.co', organizationId: 'org1' });
     mockService.claim.mockRejectedValue(Object.assign(new Error('gone'), { status: 422 }));
     const req = { query: { inviteToken: 'tok' }, body: { email: 'a@b.co' } };
     const result = await Eligibility.assertSignupEligible({ email: 'a@b.co', body: req.body, req, signupOpen: true });
     expect(result.claimed).toBe(false);
+    // A lost race proves nothing, even with a valid mail proof (#4408).
+    expect(result.emailProven).toBe(false);
   });
 
   test('OAuth on OPEN signup: an organization invite resolves, a platform invite does not (never burned)', async () => {

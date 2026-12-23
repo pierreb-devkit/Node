@@ -10,9 +10,10 @@ import { canManageMembers, canGrantRole } from '../../organizations/lib/organiza
 import { MEMBERSHIP_ROLES } from '../../organizations/lib/organizations.constants.js';
 
 /**
- * @desc Serialize an invitation for an organization route — the token is never handed
- * to org owners/admins (it would let them complete a signup for an address they do not
- * own); the invitee gets it by email only.
+ * @desc Serialize an invitation for an organization route: no response of list, create or
+ * resend carries the token. An owner/admin gets the plain signup link from its own route
+ * (`organizationLink`, #4408), which checks the role ceiling; that link never carries the
+ * mail proof, so a signup through it still has to confirm the invited address.
  * @param {Object} invitation - invitation document
  * @returns {Object} plain invitation without `token`
  */
@@ -250,6 +251,26 @@ const organizationCreate = async (req, res) => {
   }
 };
 
+/**
+ * @desc Organization route: the signup link of a pending invitation, to copy (#4408). Same
+ * gate as resend, plus the role ceiling: an admin cannot copy the link of an invitation they
+ * could not have created (admin/owner role). The link must never be logged.
+ * @param {Object} req - Express request object (`user`, `membership`, `invitation` set by the gate)
+ * @param {Object} res - Express response object
+ * @returns {Promise<void>} Sends HTTP 200 with { url }, 403 above the role ceiling, 409 when not pending / expired / being used, or the error's own status
+ */
+const organizationLink = async (req, res) => {
+  if (!canGrantRole(req.user, req.membership, req.invitation.role)) {
+    return responses.error(res, 403, 'Forbidden', 'Only owners can copy the link of an elevated role invitation')();
+  }
+  try {
+    const url = await InvitationService.link(req.invitation.id);
+    responses.success(res, 'invitation link')({ url });
+  } catch (err) {
+    responses.error(res, undefined, undefined, errors.getMessage(err))(err);
+  }
+};
+
 export default {
   create,
   list,
@@ -262,4 +283,5 @@ export default {
   organizationList,
   organizationCreate,
   organizationResend,
+  organizationLink,
 };

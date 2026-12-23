@@ -15,7 +15,7 @@ import config from '../../config/index.js';
  * Plugs the platform-invite gate into auth via the generic eligibility registry
  * (invitations → auth; auth never imports us). The checker RESOLVES + atomically
  * CLAIMS the invite that opens the closed-signup gate and RETURNS
- * `{ invite, finalize, release }` — auth relays that result back so the signup
+ * `{ invite, claimed, emailProven, finalize, release }` — auth relays that result back so the signup
  * controller can canonicalize the account email and, on the way out, finalize the
  * invite (full success) or release it (any failure), without importing any
  * invitation code (the dependency inversion).
@@ -63,6 +63,10 @@ export default async () => {
     // claimed (`InvitationRepository.finalize` does not require `consumingAt`, so it
     // would silently accept an unclaimed token) or leaving a claimed one stuck.
     let claimed = false;
+    // Whether this signup proved it controls the invited address (#4408): it came from the
+    // organization invite EMAIL (the token carries the mail proof) and it is the signup that
+    // claimed the invite. Local path only: OAuth relies on the provider's verified email.
+    let emailProven = false;
     // OAuth, organization invite, no link followed: the person never agreed to join.
     let awaitsConsent = false;
     if (ctx.oauth) {
@@ -128,6 +132,8 @@ export default async () => {
           });
         }
       }
+      // A lost claim race proves nothing: the invite belongs to the signup that won it.
+      emailProven = claimed && InvitationsService.provesEmail(invite, token);
       // Outside both branches (open signup, userFacing off) the token is presented but
       // not required, so we resolve WITHOUT claiming: `claimed` stays false, so auth
       // won't finalize it either — claiming would only lock the token mid-claim for no
@@ -135,7 +141,7 @@ export default async () => {
       // email pin (E5); the claim filters token+pending+unclaimed+unexpired.
     }
     if (!invite) return undefined;
-    // Return the resolved (+claimed, local) invite plus `claimed` + finalize/release
+    // Return the resolved (+claimed, local) invite plus `claimed`, `emailProven` + finalize/release
     // closures bound to it. The accept/release logic stays in this module; auth just
     // relays. P8a: `finalize` now routes through InvitationsService.accept, which
     // finalizes the invite AND wires the referral substrate (#3842) — stamps
@@ -158,6 +164,7 @@ export default async () => {
     return {
       invite,
       claimed,
+      emailProven,
       finalize: finalizeInvite,
       release: () => InvitationsService.release(invite.id),
     };

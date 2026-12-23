@@ -18,22 +18,31 @@ single-use token + `invitedBy` + beta-gate eligibility. Depends on `auth` (via t
 An invitation can carry an **organization target**: `organizationId` + `role` (both `null`
 for a platform / referral invite, which behaves exactly as before). An org owner or admin
 invites an email that has no account yet; the email (`org-invite` template: inviter name,
-org name, brand) links to `/signup?inviteToken=…`.
+org name, brand) links to `/signup?inviteToken=…`. An owner or admin can also copy a link.
 
 - Routes, mounted under the org (`:organizationId` loaded by the organizations module):
   `GET|POST /api/organizations/:organizationId/invitations`,
   `DELETE /api/organizations/:organizationId/invitations/:invitationId`,
-  `POST /api/organizations/:organizationId/invitations/:invitationId/resend`.
+  `POST /api/organizations/:organizationId/invitations/:invitationId/resend`,
+  `POST /api/organizations/:organizationId/invitations/:invitationId/link`.
 - Rights: an ACTIVE owner/admin of that org, or a platform admin — independent of
   `invitations.userFacing`. Any owner/admin lists, resends and revokes every pending invite of
   the org (not only their own). Another org's invite (or a platform invite) on these routes → 404.
-  The token is never returned here; the invitee gets it by email only.
+  List, create and resend never return the token.
+- Copy link: `…/link` returns `{ url }`, the signup URL with the plain token. The role ceiling
+  below applies (an admin gets 403 on an `admin`/`owner` invite); an invite that is not pending,
+  expired, or being used by a signup → 409.
+- **Emailed link ≠ copied link**: the email carries `inviteToken=<token>.<hmac>`, the copied link
+  the token alone. The HMAC (`lib/invitations.mailProof.js`, over the invite id + token) proves the
+  person opened the invited mailbox. It is computed, never stored, and never returned or logged.
+  A missing or bad proof = the plain token. It is one invite: once used, revoked or expired, both
+  links are dead.
 - Role: defaults to `member`; only an owner or a platform admin may invite an `admin`/`owner`
   (the same ceiling as adding a member — `organizations/lib/organizations.rights.js`).
 - Create keeps every platform guard: an existing account → 422 (add them as a member instead),
   self-invite → 422, one live invite per email **platform-wide** → 409, no per-org cap.
   Org invites stay outside the referral limits: `maxLifetime` neither caps nor counts them
-  (platform invites only), and create + resend use their own limiter
+  (platform invites only), and create + resend + link share their own limiter
   `rateLimit.organizationInvitationsCreate` (not the platform `invitationsCreate` bucket).
 - `GET /api/invitations/verify/:token` also returns `organization: { name }` for an org invite.
 - Not a referral: an org invite never stamps `referredBy`, earns no referral reward (the billing
@@ -64,8 +73,17 @@ current organization = the org. An existing account is added with the organizati
   the org invite this user accepted (verifyEmail, OAuth), else the one claimed in flight for their
   email (local signup — the invite is finalized after provisioning). An unclaimed pending invite
   never counts.
-- Never auto-verify (E6): with strict verification + a mailer, nothing joins at signup; the join
-  happens at `verifyEmail`. With verification `off` or no mailer, the join happens at signup.
+- Email check (E6), for an email + password signup with strict verification + a mailer:
+  - from the invite **email** (valid proof, organization invite, claimed by this signup) → the
+    account is verified server-side, no verification email, and the join happens at signup;
+  - from a **copied** link, or any invite without a valid proof → not verified, nothing joins at
+    signup; the join happens at `verifyEmail`. Anyone may hold a copied link, so skipping the check
+    would give its holder a verified account on someone else's address.
+    Known limit: the check proves the address, not who chose the password. If a copied link reaches
+    the wrong person, they can sign up on the invited address, and the invited person's click on the
+    verification email activates that account. Resetting the password, or removing the member, ends it.
+- With verification `off` or no mailer, the join happens at signup with either link; without a proof
+  the invited account is still not marked verified.
 - Org removed or invite revoked before the join → the usual personal workspace.
 
 ## The referral substrate (what the reward grants hook into)

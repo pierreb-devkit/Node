@@ -24,7 +24,7 @@ export default (app) => {
   // `invitationsCreate` profile is absent from config (mirrors every other named
   // limiter in this stack).
   const createLimiter = limiters.invitationsCreate;
-  // #4355: organization invites (create + resend) use their own bucket, so team invites
+  // #4355: organization invites (create + resend + link) use their own bucket, so team invites
   // never consume the platform (referral) one.
   const organizationCreateLimiter = limiters.organizationInvitationsCreate;
 
@@ -56,7 +56,8 @@ export default (app) => {
     .post(invitations.resend);
 
   // Organization invitations — an org owner/admin (or platform admin) invites an email
-  // INTO the organization, and lists / revokes / resends the org's pending invites.
+  // INTO the organization, and lists / revokes / resends / copies the link of the org's
+  // pending invites.
   // `:organizationId` is loaded by the organizations module's global param loader (404
   // when missing), then its membership loader sets req.membership. The rights gate is
   // requireOrganizationManager, not CASL (see its docblock).
@@ -77,4 +78,10 @@ export default (app) => {
     .route('/api/organizations/:organizationId/invitations/:invitationId/resend')
     .all(...orgGate, invitations.invitationInOrganization)
     .post(organizationCreateLimiter, invitations.organizationResend);
+
+  // Copy the signup link of a pending invite (#4408).
+  app
+    .route('/api/organizations/:organizationId/invitations/:invitationId/link')
+    .all(...orgGate, invitations.invitationInOrganization)
+    .post(organizationCreateLimiter, invitations.organizationLink);
 };

@@ -71,7 +71,7 @@ const config = {
       standardHeaders: true,
       legacyHeaders: false,
     },
-    // Organization invite create + resend (#4355): own bucket, same prod cap, so team
+    // Organization invite create + resend + link (#4355): own bucket, same prod cap, so team
     // invites never consume the platform `invitationsCreate` one.
     organizationInvitationsCreate: {
       windowMs: 15 * 60 * 1000,
