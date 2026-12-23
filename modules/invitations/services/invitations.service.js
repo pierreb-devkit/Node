@@ -28,6 +28,13 @@ const targetOrganization = (invitation) =>
   (invitation.organizationId ? OrganizationsCrudService.get(invitation.organizationId) : Promise.resolve(null));
 
 /**
+ * @desc The signup page URL of an invitation, the one format of the emailed and the copied link.
+ * @param {String} inviteToken - the token, with its mail proof for an organization invite email only
+ * @returns {String} the signup URL
+ */
+const signupUrl = (inviteToken) => `${getBaseUrl()}/signup?inviteToken=${inviteToken}`;
+
+/**
  * @desc Build the invite email payload for an invitation. Shared by create()
  * (fire-and-forget) and resend() (awaited) so the template, subject and link format
  * can never drift between the two send sites. A platform invite gets `signup-invite`;
@@ -42,14 +49,13 @@ const targetOrganization = (invitation) =>
  * @returns {Object} sendMail arguments
  */
 const inviteMailPayload = (invitation, { organization, inviter } = {}) => {
-  const signupUrl = `${getBaseUrl()}/signup?inviteToken=`;
   const appName = mails.getBrand().name;
   if (!organization) {
     return {
       template: 'signup-invite',
       to: invitation.email,
       subject: `You're invited to ${appName}`,
-      params: { url: `${signupUrl}${invitation.token}` },
+      params: { url: signupUrl(invitation.token) },
     };
   }
   const inviterName = [inviter?.firstName, inviter?.lastName].filter(Boolean).join(' ');
@@ -57,7 +63,7 @@ const inviteMailPayload = (invitation, { organization, inviter } = {}) => {
     template: 'org-invite',
     to: invitation.email,
     subject: `You're invited to join ${organization.name} on ${appName}`,
-    params: { url: `${signupUrl}${withMailProof(invitation)}`, orgName: organization.name, inviterName },
+    params: { url: signupUrl(withMailProof(invitation)), orgName: organization.name, inviterName },
   };
 };
 
@@ -617,7 +623,7 @@ const link = async (id) => {
       details: { message: 'Only pending invitations have a link.' },
     });
   }
-  return `${getBaseUrl()}/signup?inviteToken=${invitation.token}`;
+  return signupUrl(invitation.token);
 };
 
 export default {
