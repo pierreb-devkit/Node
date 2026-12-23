@@ -100,7 +100,7 @@ const config = {
     // `lib/helpers/redactUrl.js` (`redactPathSecrets` for PATH segments e.g.
     // `/api/auth/reset/:token`; `redactUrl` for query params e.g.
     // `?inviteToken=…`). Values are UNIONED with the built-in defaults there
-    // (['reset', 'verify', 'verify-email'] / ['inviteToken', 'code', 'state']),
+    // (`DEFAULT_SENSITIVE_PATH_MARKERS` / `DEFAULT_SENSITIVE_QUERY_KEYS`),
     // never replacing them.
     //
     // These two keys are intentionally OMITTED from this file: `deepMerge`
