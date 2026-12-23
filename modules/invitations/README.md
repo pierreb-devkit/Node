@@ -79,6 +79,9 @@ current organization = the org. An existing account is added with the organizati
   - from a **copied** link, or any invite without a valid proof → not verified, nothing joins at
     signup; the join happens at `verifyEmail`. Anyone may hold a copied link, so skipping the check
     would give its holder a verified account on someone else's address.
+    Known limit: the check proves the address, not who chose the password. If a copied link reaches
+    the wrong person, they can sign up on the invited address, and the invited person's click on the
+    verification email activates that account. Resetting the password, or removing the member, ends it.
 - With verification `off` or no mailer, the join happens at signup with either link; without a proof
   the invited account is still not marked verified.
 - Org removed or invite revoked before the join → the usual personal workspace.

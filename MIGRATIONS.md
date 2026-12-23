@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Copy an invite link, and join in one step from the invite email (2026-12-23, #4408)
+
+- New route `POST /api/organizations/:organizationId/invitations/:invitationId/link` (owner / admin): the signup link of a pending invite.
+- The invite email of an organization now carries `inviteToken=<token>.<proof>`: a signup through it is verified and joins at once. Invites already sent keep working, with the email check. No stored shape change.
+
+### Action for downstream
+
+- Ship the client change (Devkit Vue #4964) before or with this one: it keeps the link out of analytics.
+- After a rollback, the previous version does not read links emailed by this one: resend the pending invites.
+
+---
+
 ## Module files load in a fixed order (2026-12-17)
 
 Inside one folder, glob 14 returned files from Z to A and glob 15 returns them from A to Z. `getGlobbedPaths` (`lib/helpers/config.js`) now sorts the paths from Z to A itself, so models, routes, policies, guides and `*.init.js` files load in the same order as with glob 14. One exception: with two modules named like `billing` and `billing-x`, `billing` now loads first.

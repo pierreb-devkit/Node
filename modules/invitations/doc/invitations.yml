@@ -261,7 +261,8 @@ paths:
       description: >
         The link opens the same single-use, expiring invitation as the invite email. A person who
         signs up with email + password through a copied link must still confirm the invited address
-        before joining; the link of the invite email skips that step.
+        before joining (with email verification `off` or no mailer configured, they join at signup,
+        unverified); the link of the invite email skips that step.
       parameters:
         - name: organizationId
           in: path
