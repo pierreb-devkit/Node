@@ -57,7 +57,7 @@ const remove = async (req, res) => {
 const me = (req, res) => {
   // Sanitize the user - short term solution. Copied from core.controller.js
   // TODO create proper passport mock: See https://gist.github.com/mweibel/5219403
-  // providerData (OAuth access+refresh tokens, see auth/strategies/auth.{google,apple}.strategy.js)
+  // providerData (the profile kept from an OAuth provider)
   // is intentionally NOT whitelisted here — never forward it to the client (#3963).
   /** @type {{id: string, provider: string, roles: string[], avatar: string, email: string, lastName: string, firstName: string, complementary: Object, emailPreferences: Object, bio?: string, position?: string, terms?: Date, referralCode?: string}|null} */
   let user = null;

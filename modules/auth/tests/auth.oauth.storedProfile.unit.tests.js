@@ -60,7 +60,7 @@ describe('OAuth strategies: stored profile', () => {
     expect(cb).toHaveBeenCalledWith(null, { id: 'u1' }, { created: false });
   });
 
-  test('Apple keeps the profile without the tokens', async () => {
+  test('Apple keeps the decoded profile without the tokens', async () => {
     await loadStrategy('passport-apple', '../strategies/auth.apple.strategy.js');
     const cb = jest.fn();
     const appleProfile = { name: { firstName: 'Ada', lastName: 'Lovelace' }, email: 'ada@example.com' };

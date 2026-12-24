@@ -19,6 +19,7 @@ describe('Migration users-drop-provider-tokens:', () => {
     google: { provider: 'google', providerData: { sub: 'g1', picture: 'p', ...tokens } },
     apple: { provider: 'apple', providerData: { sub: 'a1', accessToken: null, refreshToken: null } },
     linked: { provider: 'local', additionalProvidersData: { google: { sub: 'g2', ...tokens }, apple: { sub: 'a2', ...tokens } } },
+    other: { provider: 'other', providerData: { sub: 'o1', ...tokens }, additionalProvidersData: { other: { ...tokens } } },
     local: { provider: 'local', firstName: 'Ada' },
     empty: { provider: 'local', providerData: null },
   };
@@ -48,11 +49,12 @@ describe('Migration users-drop-provider-tokens:', () => {
     await mongooseService.disconnect();
   });
 
-  test('removes the tokens, keeps the rest, and can run twice', async () => {
+  test('removes the Google and Apple tokens, keeps the rest, and can run twice', async () => {
     const expected = {
       google: { provider: 'google', providerData: { sub: 'g1', picture: 'p' } },
       apple: { provider: 'apple', providerData: { sub: 'a1' } },
       linked: { provider: 'local', additionalProvidersData: { google: { sub: 'g2' }, apple: { sub: 'a2' } } },
+      other: fixtures.other,
       local: fixtures.local,
       empty: fixtures.empty,
     };

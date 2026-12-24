@@ -3,11 +3,23 @@
  */
 import mongoose from 'mongoose';
 
-/** The only keys this migration removes: `google` and `apple` are the providers of the stack. */
-const TOKEN_PATHS = ['providerData', 'additionalProvidersData.google', 'additionalProvidersData.apple'].flatMap((path) => [
-  `${path}.accessToken`,
-  `${path}.refreshToken`,
-]);
+/** The providers of the stack. An account of another provider is not touched. */
+const PROVIDERS = ['google', 'apple'];
+
+/**
+ * @desc Remove the two token keys under one path
+ * @param {string} path - path of the provider profile in the account
+ * @param {Object} [filter] - extra condition on the account
+ * @returns {Promise<number>} number of accounts changed
+ */
+const dropTokens = async (path, filter = {}) => {
+  const keys = [`${path}.accessToken`, `${path}.refreshToken`];
+  const result = await mongoose.connection.db.collection('users').updateMany(
+    { ...filter, $or: keys.map((key) => ({ [key]: { $exists: true } })) },
+    { $unset: Object.fromEntries(keys.map((key) => [key, ''])) },
+  );
+  return result.modifiedCount;
+};
 
 /**
  * Migration: remove the provider tokens kept by earlier Google and Apple sign-ins.
@@ -20,11 +32,9 @@ const TOKEN_PATHS = ['providerData', 'additionalProvidersData.google', 'addition
  * @returns {Promise<void>} Resolves when the keys are removed.
  */
 export async function up() {
-  const result = await mongoose.connection.db.collection('users').updateMany(
-    { $or: TOKEN_PATHS.map((path) => ({ [path]: { $exists: true } })) },
-    { $unset: Object.fromEntries(TOKEN_PATHS.map((path) => [path, ''])) },
-  );
-  console.info(`[migration] users-drop-provider-tokens: cleaned ${result.modifiedCount} account(s)`);
+  let cleaned = await dropTokens('providerData', { provider: { $in: PROVIDERS } });
+  for (const provider of PROVIDERS) cleaned += await dropTokens(`additionalProvidersData.${provider}`);
+  console.info(`[migration] users-drop-provider-tokens: cleaned ${cleaned} provider profile(s)`);
 }
 
 /**

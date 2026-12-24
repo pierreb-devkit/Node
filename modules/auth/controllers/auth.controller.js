@@ -197,7 +197,7 @@ const signin = async (req, res) => {
  */
 /**
  * @desc Strip OAuth tokens from an additionalProvidersData map before serializing to client.
- * Only the provider identity fields are safe to expose; access/refresh tokens must stay server-side.
+ * The Google and Apple strategies do not store them; a provider added by a project may.
  * @param {Object|undefined} apd - raw additionalProvidersData
  * @returns {Object|undefined} sanitized map with accessToken/refreshToken removed per provider
  */
