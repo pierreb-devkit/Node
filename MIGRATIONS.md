@@ -8,12 +8,14 @@ Breaking changes and upgrade notes for downstream projects.
 
 - `DELETE /api/users` and `DELETE /api/admin/users/:userId` now answer **409** `ORGANIZATION_NEEDS_NEW_OWNER` when the person is the only owner of an organization that has another active member. Nothing is deleted. Before, the organization was removed under its members.
 - The `description` can be shown as is: `"<organization name>" still has other members. Remove them before you delete this account.`
-- An owner alone in the organization, or an organization with a second owner: no change.
+- No change for an owner alone in the organization, for an organization with a second owner, or for a pending request.
+- No change with `organizations.enabled: false`: each account has its own hidden organization, with one member.
 
 ### Action for downstream
 
 - A client that deletes accounts shows the `description`, like for `ORGANIZATION_HAS_LIVE_SUBSCRIPTION`.
-- A script or test that calls `UserService.remove` on such an owner removes the other memberships first.
+- The person must have a way out: a page to remove the members (`DELETE /api/organizations/:organizationId/members/:memberId`), or to name another owner (`PUT` on the same route, `{ "role": "owner" }`).
+- A script or test that calls `UserService.remove` on such an owner removes the other memberships, or the organization, first.
 
 ---
 

@@ -116,6 +116,23 @@ describe('Account deletion of an organization owner:', () => {
     expect(await Organization.exists({ _id: orgX })).toBeFalsy();
   });
 
+  test('with organizations switched off, an account and its hidden organization go as before', async () => {
+    config.organizations = { ...config.organizations, enabled: false };
+    try {
+      const solo = await signup('solo');
+      const [{ organizationId }, ...others] = await Membership.find({ userId: solo.id }).lean();
+      expect(others).toHaveLength(0);
+
+      await solo.agent.delete('/api/users').expect(200);
+
+      expect(await User.exists({ _id: solo.id })).toBeFalsy();
+      expect(await Organization.exists({ _id: organizationId })).toBeFalsy();
+      expect(await Membership.countDocuments({ organizationId })).toBe(0);
+    } finally {
+      config.organizations = { ...config.organizations, enabled: true };
+    }
+  });
+
   test('a member whose current organization is removed can still sign in (#3709)', async () => {
     // A second organization, so the "last organization" protection does not answer first.
     const second = await Organization.create({ name: 'Owner removal second', slug: 'owner-removal-second', plan: 'free' });
