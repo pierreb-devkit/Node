@@ -8,7 +8,7 @@ paths:
       tags:
         - Invitations
       summary: List signup invitations (session cookie)
-      description: Admins; any signed-in user for their own invitations when `invitations.userFacing` is on.
+      description: Admins see every invitation. When `invitations.userFacing` is on, any signed-in user sees their own platform invitations; organization invitations are not in that list.
       security:
         - bearerAuth: []
       responses:

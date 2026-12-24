@@ -18,6 +18,8 @@ Content-Type: application/json
 
 Send both fields together: this call replaces the whole `emailPreferences` object, so a partial object resets the field you omit back to its default.
 
+Without the API: a product email can carry an **Email settings** link in its footer. It opens the account page, where a signed-in user can review and change both switches.
+
 ## One-click unsubscribe
 
 Product email supports one-click unsubscribe (RFC 8058). A mail client that offers it can turn a kind off with no login and no page, by calling:
