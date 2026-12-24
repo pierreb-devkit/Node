@@ -67,9 +67,9 @@ The stack does not call the payment provider on removal. A live paid subscriptio
 
 `onUserRemoved(fn)` (same registry file, registered the same way) runs once an account is deleted (`DELETE /api/users`, `DELETE /api/admin/users/:userId`, `UserService.remove`). Use it to delete or anonymize what still names that person.
 
-- **Payload:** `{ userId, email, emailVerified, organizationIds }`. `userId` is a string. `email` is the account's address, lowercased, read before the deletion (`''` when there was none). `emailVerified` is `true` only when the person proved the address is theirs: check it before changing a row found by address alone, since anyone can open an account with somebody else's address. `organizationIds` lists, as strings, the organizations the person was an active member of and that still exist: those removed with the account are left out (`onOrganizationRemoved` ran for them), pending requests too.
+- **Payload:** `{ userId, email, emailVerified, organizationIds }`. `userId` is a string. `email` is the account's address, lowercased, read before the deletion (`''` when there was none). `emailVerified` is `true` only when the person proved the address is theirs (without a mailer, a local signup is trusted and counts as verified): check it before changing a row found by address alone, since anyone can open an account with somebody else's address. `organizationIds` lists, as strings, the organizations the person was an active member of and that still exist: those removed with the account are left out (`onOrganizationRemoved` ran for them), pending requests too.
 - **Errors:** isolated and logged with the user id, like the organization handlers. The deletion never fails because of a handler. Never put the address in an error message: it would reach the logs.
-- **Scope:** refuse an invalid `userId` or an empty `email` before writing, so a missing value can never widen the filter.
+- **Scope:** refuse an invalid `userId` before writing, and never match by an empty or unverified `email`, so a missing value can never widen the filter.
 - **Not run** when a failed signup is undone (`UserService.remove(user, { rollback: true })`): the invitation sent to that address must stay usable for the next try.
 
 Registered by the stack today:

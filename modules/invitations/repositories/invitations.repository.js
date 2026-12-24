@@ -271,14 +271,15 @@ const revokeAcceptedForMember = (organizationId, userId) =>
  * kept, never deleted: every row a person sent counts toward their lifetime limit, so
  * deleting an invitee's row would give the inviter a free slot. Caller validates both values.
  * @param {String} userId - the removed user's id
- * @param {String|null} email - the removed user's address, lowercased and trimmed; null when it was
- *   never verified: rows are then matched by account only, never by an address nobody proved
+ * @param {String|null} email - the removed user's address, lowercased and trimmed; null when there
+ *   is none or it was never verified: rows are then matched by account only, never by an address nobody proved
  * @returns {Promise<void>}
  */
 const anonymizeUser = async (userId, email) => {
   if (email) {
-    await Invitation.updateMany({ email, status: 'pending' }, { $set: { status: 'revoked', revokedAt: new Date() } }).exec();
-    await Invitation.updateMany({ email }, { $set: { email: '' } }).exec();
+    await Invitation.updateMany({ email, status: 'pending' }, { $set: { status: 'revoked', revokedAt: new Date(), email: '' } }).exec();
+    // Never a pending row here: one created in between must not lose the address it is tied to.
+    await Invitation.updateMany({ email, status: { $ne: 'pending' } }, { $set: { email: '' } }).exec();
   }
   await Invitation.updateMany({ acceptedUserId: userId }, { $set: { email: '' } }).exec();
   await Invitation.updateMany({ invitedBy: userId }, { $set: { invitedBy: null } }).exec();

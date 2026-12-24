@@ -850,11 +850,13 @@ describe('InvitationService.anonymizeUser (#4502)', () => {
     expect(InvitationRepository.anonymizeUser).toHaveBeenCalledWith(userId, null);
   });
 
-  test.each([
-    [userId, ''], [userId, '  '], [userId, null], [userId, undefined],
-    [undefined, 'gone@test.com'], ['not-an-id', 'gone@test.com'],
-  ])('changes nothing for an invalid id or an empty address (%p, %p)', async (id, email) => {
-    await expect(InvitationService.anonymizeUser(id, email, true)).rejects.toThrow('invalid user id or email');
+  test.each([[''], ['  '], [null], [undefined]])('never matches by an empty address (%p)', async (email) => {
+    await InvitationService.anonymizeUser(userId, email, true);
+    expect(InvitationRepository.anonymizeUser).toHaveBeenCalledWith(userId, null);
+  });
+
+  test.each([[undefined], [null], ['not-an-id']])('changes nothing for an invalid id (%p)', async (id) => {
+    await expect(InvitationService.anonymizeUser(id, 'gone@test.com', true)).rejects.toThrow('invalid user id');
     expect(InvitationRepository.anonymizeUser).not.toHaveBeenCalled();
   });
 });

@@ -217,8 +217,8 @@ describe('InvitationRepository', () => {
     exec.mockResolvedValue({ modifiedCount: 1 });
     await InvitationRepository.anonymizeUser('u1', 'a@b.co');
     expect(InvitationModel.updateMany.mock.calls).toEqual([
-      [{ email: 'a@b.co', status: 'pending' }, { $set: { status: 'revoked', revokedAt: expect.any(Date) } }],
-      [{ email: 'a@b.co' }, { $set: { email: '' } }],
+      [{ email: 'a@b.co', status: 'pending' }, { $set: { status: 'revoked', revokedAt: expect.any(Date), email: '' } }],
+      [{ email: 'a@b.co', status: { $ne: 'pending' } }, { $set: { email: '' } }],
       [{ acceptedUserId: 'u1' }, { $set: { email: '' } }],
       [{ invitedBy: 'u1' }, { $set: { invitedBy: null } }],
     ]);

@@ -527,14 +527,14 @@ const revokeForMember = (organizationId, userId) => InvitationRepository.revokeA
  * @param {String} email - their address, read before the deletion
  * @param {Boolean} emailVerified - whether they proved it is theirs
  * @returns {Promise<void>}
- * @throws {AppError} on an invalid id or an empty address: nothing is changed
+ * @throws {AppError} on an invalid id: nothing is changed
  */
 const anonymizeUser = async (userId, email, emailVerified) => {
   const address = typeof email === 'string' ? email.toLowerCase().trim() : '';
-  if (!isObjectId(userId) || !address) {
-    throw new AppError('Invitation: invalid user id or email for removal cleanup', { code: 'SERVICE_ERROR' });
+  if (!isObjectId(userId)) {
+    throw new AppError('Invitation: invalid user id for removal cleanup', { code: 'SERVICE_ERROR' });
   }
-  await InvitationRepository.anonymizeUser(String(userId), emailVerified === true ? address : null);
+  await InvitationRepository.anonymizeUser(String(userId), emailVerified === true && address ? address : null);
 };
 
 /**
