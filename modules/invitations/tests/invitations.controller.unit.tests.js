@@ -311,6 +311,29 @@ describe('invitations.controller — organization routes', () => {
       expect(mockService.resend).toHaveBeenCalledWith('i1', owner);
       expect(successInner).toHaveBeenCalledWith({ id: 'i1', status: 'pending' });
     });
+
+    describe('role ceiling on an expired invitation (#4498)', () => {
+      const past = new Date(Date.now() - 1000);
+      const future = new Date(Date.now() + 60000);
+      const call = (invitation) => controller.organizationResend(
+        { invitation: { id: 'i1', ...invitation }, user: { roles: ['user'] }, membership: { role: 'admin' }, organization: org },
+        makeRes(),
+      );
+
+      test('an org admin cannot renew an elevated role → 403', async () => {
+        await call({ role: 'admin', expiresAt: past });
+        expect(error).toHaveBeenCalledWith(expect.anything(), 403, 'Forbidden', 'Only owners can renew an elevated role invitation');
+        expect(mockService.resend).not.toHaveBeenCalled();
+      });
+      test.each([
+        ['an expired member invitation', { role: 'member', expiresAt: past }],
+        ['a live elevated invitation', { role: 'admin', expiresAt: future }],
+      ])('an org admin resends %s', async (_, invitation) => {
+        mockService.resend.mockResolvedValue({ id: 'i1' });
+        await call(invitation);
+        expect(mockService.resend).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });
 
