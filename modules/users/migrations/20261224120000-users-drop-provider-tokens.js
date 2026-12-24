@@ -3,7 +3,7 @@
  */
 import mongoose from 'mongoose';
 
-/** The providers of the stack. An account of another provider is not touched. */
+/** The providers of the stack. Another provider's profile is not touched. */
 const PROVIDERS = ['google', 'apple'];
 
 /**
