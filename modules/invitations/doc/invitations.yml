@@ -133,6 +133,8 @@ paths:
           description: Invitation is no longer pending
         '422':
           description: Email sending is not configured
+        '500':
+          description: The email could not be sent
 
   /api/invitations/verify/{token}:
     get:
@@ -322,6 +324,8 @@ paths:
           description: Email sending is not configured
         '429':
           description: Too many requests
+        '500':
+          description: The email could not be sent
 
   /api/organizations/{organizationId}/invitations/{invitationId}/link:
     post:
