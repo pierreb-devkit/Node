@@ -4,6 +4,17 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## zod 4.6: some object keys are now required (2026-12-24, #4494)
+
+The lock file moves `cross-spawn`, `body-parser`, `ip-address` and `zod` to versions without known security alerts. With zod 4.6, an object key typed `z.unknown()`, `z.any()`, `z.custom()` or `z.coerce.string()` must be present, `z.unknown().nullable()` included. A missing key was accepted with zod 4.3. The stack schemas are not affected.
+
+### Action for downstream
+
+- Search the project schemas for these types used as an object key. Where the key may be missing, add `.optional()`.
+- A default written as `z.preprocess(fn, X.optional())` no longer runs for a missing key: use `.default()`.
+
+---
+
 ## Copy an invite link, and join in one step from the invite email (2026-12-23, #4408)
 
 - New route `POST /api/organizations/:organizationId/invitations/:invitationId/link` (owner / admin): the signup link of a pending invite.
