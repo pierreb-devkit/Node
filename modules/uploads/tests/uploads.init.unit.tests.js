@@ -4,14 +4,17 @@
 import { jest, describe, test, expect, beforeEach } from '@jest/globals';
 
 const mockOnOrganizationRemoved = jest.fn();
+const mockOnUserRemoved = jest.fn();
+const mockRemoveAvatarsByUser = jest.fn().mockResolvedValue({ deleted: 1 });
 const mockRemoveByOrganization = jest.fn().mockResolvedValue({ deleted: 0 });
 
 jest.unstable_mockModule('../../organizations/lib/organizations.removal.registry.js', () => ({
   onOrganizationRemoved: mockOnOrganizationRemoved,
+  onUserRemoved: mockOnUserRemoved,
 }));
 
 jest.unstable_mockModule('../services/uploads.service.js', () => ({
-  default: { removeByOrganization: mockRemoveByOrganization },
+  default: { removeByOrganization: mockRemoveByOrganization, removeAvatarsByUser: mockRemoveAvatarsByUser },
 }));
 
 const { default: uploadsInit } = await import('../uploads.init.js');
@@ -42,5 +45,14 @@ describe('uploads.init', () => {
     const handler = mockOnOrganizationRemoved.mock.calls[0][0];
 
     await expect(handler({ organizationId: 'org-1' })).rejects.toThrow('bucket down');
+  });
+
+  test('the user-removal handler removes the avatar of the removed user', async () => {
+    await uploadsInit({});
+    expect(mockOnUserRemoved).toHaveBeenCalledTimes(1);
+
+    await mockOnUserRemoved.mock.calls[0][0]({ userId: 'user-1', email: 'gone@test.com', organizationIds: [] });
+
+    expect(mockRemoveAvatarsByUser).toHaveBeenCalledWith('user-1');
   });
 });

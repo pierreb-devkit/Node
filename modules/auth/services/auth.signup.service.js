@@ -260,7 +260,7 @@ const signup = async (req) => {
    */
   const removeUser = async (createdUser, step) => {
     try {
-      await UserService.remove(createdUser);
+      await UserService.remove(createdUser, { rollback: true });
     } catch (cleanupErr) {
       logger.error(`[signup] user rollback failed after ${step} failure (orphan account)`, {
         userId: String(createdUser?.id ?? createdUser?._id),

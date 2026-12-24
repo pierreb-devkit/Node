@@ -18,6 +18,7 @@ jest.unstable_mockModule('../repositories/invitations.repository.js', () => ({
     findAccepted: jest.fn(),
     findByAcceptedUserId: jest.fn(),
     revokeByOrganization: jest.fn(),
+    anonymizeUser: jest.fn(),
   },
 }));
 
@@ -833,5 +834,29 @@ describe('invitations.service offerMembership', () => {
     InvitationRepository.revoke.mockResolvedValue(null);
     await expect(InvitationService.offerMembership(invite, 'u1')).resolves.toBeNull();
     expect(mockMembershipService.addMember).not.toHaveBeenCalled();
+  });
+});
+
+describe('InvitationService.anonymizeUser (#4502)', () => {
+  const userId = '507f1f77bcf86cd799439011';
+
+  test('normalizes the address before touching the rows', async () => {
+    await InvitationService.anonymizeUser(userId, ' Gone@Test.com ', true);
+    expect(InvitationRepository.anonymizeUser).toHaveBeenCalledWith(userId, 'gone@test.com');
+  });
+
+  test.each([[false], [undefined]])('never matches by an address that was not verified (%p)', async (emailVerified) => {
+    await InvitationService.anonymizeUser(userId, 'gone@test.com', emailVerified);
+    expect(InvitationRepository.anonymizeUser).toHaveBeenCalledWith(userId, null);
+  });
+
+  test.each([[''], ['  '], [null], [undefined]])('never matches by an empty address (%p)', async (email) => {
+    await InvitationService.anonymizeUser(userId, email, true);
+    expect(InvitationRepository.anonymizeUser).toHaveBeenCalledWith(userId, null);
+  });
+
+  test.each([[undefined], [null], ['not-an-id']])('changes nothing for an invalid id (%p)', async (id) => {
+    await expect(InvitationService.anonymizeUser(id, 'gone@test.com', true)).rejects.toThrow('invalid user id');
+    expect(InvitationRepository.anonymizeUser).not.toHaveBeenCalled();
   });
 });

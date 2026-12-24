@@ -27,6 +27,7 @@ const mockService = {
   sweepStaleClaims: jest.fn(),
   revokeForOrganization: jest.fn(),
   revokeForMember: jest.fn(),
+  anonymizeUser: jest.fn(),
   resolveSignupMembership: jest.fn(),
 };
 const mockLogger = { error: jest.fn(), warn: jest.fn(), info: jest.fn() };
@@ -193,6 +194,17 @@ describe('invitations.init — member removal', () => {
     await RemovalRegistry.runBeforeMemberRemovedHandlers({ organizationId: 'org1', userId: 'u1' });
     expect(mockService.revokeForMember).toHaveBeenCalledTimes(1);
     expect(mockService.revokeForMember).toHaveBeenCalledWith('org1', 'u1');
+    RemovalRegistry._reset();
+  });
+});
+
+describe('invitations.init — user removal', () => {
+  test('registers a handler that erases the user from the invitations', async () => {
+    RemovalRegistry._reset();
+    await init();
+    await RemovalRegistry.runUserRemovedHandlers({ userId: 'u1', email: 'gone@test.com', emailVerified: true, organizationIds: [] });
+    expect(mockService.anonymizeUser).toHaveBeenCalledTimes(1);
+    expect(mockService.anonymizeUser).toHaveBeenCalledWith('u1', 'gone@test.com', true);
     RemovalRegistry._reset();
   });
 });

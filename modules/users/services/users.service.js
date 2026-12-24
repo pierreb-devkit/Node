@@ -6,6 +6,7 @@ import _ from 'lodash';
 
 import config from '../../../config/index.js';
 import logger from '../../../lib/services/logger.js';
+import AppError from '../../../lib/helpers/AppError.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
 import getApiBaseUrl from '../../../lib/helpers/getApiBaseUrl.js';
 import mailer from '../../../lib/helpers/mailer/index.js';
@@ -14,6 +15,7 @@ import { weeklyWindowStart, fillWeeks } from '../../../lib/helpers/weeklyStats.j
 import UserRepository from '../repositories/users.repository.js';
 import MembershipService from '../../organizations/services/organizations.membership.service.js';
 import { MEMBERSHIP_ROLES, MEMBERSHIP_STATUSES } from '../../organizations/lib/organizations.constants.js';
+import { runUserRemovedHandlers } from '../../organizations/lib/organizations.removal.registry.js';
 import { removeSensitive } from '../lib/users.sanitizeUser.js';
 import { createUnsubscribeToken } from '../lib/users.unsubscribeToken.js';
 // `EmailKind` only — NOT `users.schema.js`, which reads `config.whitelists.users.roles`
@@ -433,14 +435,21 @@ const setEmailPreference = async (userId, kind, value) => {
 
 /**
  * @desc Function to remove a user from db and clean up associated memberships/orgs.
- *   Organizations the user solely owns are removed with them — but first every one of
+ *   The only owner of an organization that still has another ACTIVE member is refused:
+ *   an organization never disappears under its members (a pending request does not count).
+ *   Organizations the user is alone in are removed with them — but first every one of
  *   them goes through the org-removal guards (e.g. an optional module refusing a live
  *   paid subscription): a refusal aborts the whole deletion before anything is deleted.
+ *   Once the user is deleted, the onUserRemoved handlers clean what still names the person,
+ *   best-effort: a failure is logged, never thrown, since the account is already gone.
  * @param {Object} user - user document with _id or id field
+ * @param {Object} [options]
+ * @param {boolean} [options.rollback=false] - undoing a signup that failed: the handlers do not
+ *   run, so the invitation sent to that address stays usable for the next try.
  * @returns {Promise<Object>} deletion result
- * @throws {AppError} A guard refusal (e.g. 409 ORGANIZATION_HAS_LIVE_SUBSCRIPTION).
+ * @throws {AppError} 409 ORGANIZATION_NEEDS_NEW_OWNER, or a guard refusal (e.g. 409 ORGANIZATION_HAS_LIVE_SUBSCRIPTION).
  */
-const remove = async (user) => {
+const remove = async (user, { rollback = false } = {}) => {
   const userId = user._id || user.id;
 
   // Classify memberships first: sole-owner orgs are removed with the user, the rest only lose the membership.
@@ -454,6 +463,15 @@ const remove = async (user) => {
     if (ownerCount <= 1) {
       const name = membership.organizationId?.name;
       soleOwnedOrgs.set(String(orgId), name ? { _id: orgId, name } : { _id: orgId });
+    }
+  }
+
+  // Before the guards: nothing has been deleted yet, and every organization is checked.
+  for (const { _id: organizationId, name } of soleOwnedOrgs.values()) {
+    const members = await MembershipService.count({ organizationId, status: MEMBERSHIP_STATUSES.ACTIVE });
+    if (members > 1) {
+      const message = `${name ? `"${name}"` : 'An organization of this account'} still has other members. Remove them before you delete this account.`;
+      throw new AppError(message, { status: 409, code: 'ORGANIZATION_NEEDS_NEW_OWNER', description: message });
     }
   }
 
@@ -501,7 +519,25 @@ const remove = async (user) => {
   // pointing at a dead userId (and keep occupying the (user, org) unique slot).
   await MembershipService.deleteMany({ userId, status: MEMBERSHIP_STATUSES.PENDING });
 
+  const { email, emailVerified } = user;
   const result = await UserRepository.remove(user);
+
+  if (rollback || !userId || !result?.deletedCount) return result;
+  const organizationIds = memberships
+    .map((membership) => String(membership.organizationId._id || membership.organizationId))
+    .filter((id) => !soleOwnedOrgs.has(id));
+  try {
+    await runUserRemovedHandlers({ userId: String(userId), email: normalizeEmail(email) ?? '', emailVerified: emailVerified === true, organizationIds });
+  } catch (err) {
+    const failures = err instanceof AggregateError ? err.errors : [err];
+    failures.forEach((failure) => {
+      logger.error('users.remove: cleanup handler failed after the user was deleted (needs reconciliation)', {
+        userId: String(userId),
+        message: failure?.message,
+        stack: failure?.stack,
+      });
+    });
+  }
   return result;
 };
 

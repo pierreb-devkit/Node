@@ -260,7 +260,7 @@ describe('auth.signup.service — organization-provisioning failure (#3995)', ()
     await new Promise((resolve) => setImmediate(resolve));
 
     expect(removeSettledAtThrow).toBe(true);
-    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'org-fail-user-42' }));
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'org-fail-user-42' }), { rollback: true });
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
@@ -310,7 +310,7 @@ describe('auth.signup.service — organization-provisioning failure (#3995)', ()
 
     expect(orderAtThrow).toEqual(['remove', 'release']);
     expect(releaseSettledAtThrow).toBe(true);
-    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'org-fail-invited-user-7' }));
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'org-fail-invited-user-7' }), { rollback: true });
     expect(finalize).not.toHaveBeenCalled();
   });
 });
