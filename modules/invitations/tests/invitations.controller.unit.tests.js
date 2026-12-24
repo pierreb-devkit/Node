@@ -321,14 +321,15 @@ describe('invitations.controller — organization routes', () => {
       );
 
       test('an org admin cannot renew an elevated role → 403', async () => {
-        await call({ role: 'admin', expiresAt: past });
+        await call({ status: 'pending', role: 'admin', expiresAt: past });
         expect(error).toHaveBeenCalledWith(expect.anything(), 403, 'Forbidden', 'Only owners can renew an elevated role invitation');
         expect(mockService.resend).not.toHaveBeenCalled();
       });
       test.each([
-        ['an expired member invitation', { role: 'member', expiresAt: past }],
-        ['a live elevated invitation', { role: 'admin', expiresAt: future }],
-      ])('an org admin resends %s', async (_, invitation) => {
+        ['an expired member invitation', { status: 'pending', role: 'member', expiresAt: past }],
+        ['a live elevated invitation', { status: 'pending', role: 'admin', expiresAt: future }],
+        ['a revoked elevated invitation (the service answers 409)', { status: 'revoked', role: 'admin', expiresAt: past }],
+      ])('reaches the service: %s', async (_, invitation) => {
         mockService.resend.mockResolvedValue({ id: 'i1' });
         await call(invitation);
         expect(mockService.resend).toHaveBeenCalledTimes(1);

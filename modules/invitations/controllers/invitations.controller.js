@@ -113,8 +113,9 @@ const resend = async (req, res) => {
  * @returns {Promise<void>} Sends HTTP 200 with the invitation (no token), 403 to renew above the role ceiling, 409 when not pending, or the error's own status
  */
 const organizationResend = async (req, res) => {
-  const { expiresAt, role } = req.invitation;
-  if (expiresAt && expiresAt.getTime() <= Date.now() && !canGrantRole(req.user, req.membership, role)) {
+  const { status, expiresAt, role } = req.invitation;
+  const renews = status === 'pending' && expiresAt && expiresAt.getTime() <= Date.now();
+  if (renews && !canGrantRole(req.user, req.membership, role)) {
     return responses.error(res, 403, 'Forbidden', 'Only owners can renew an elevated role invitation')();
   }
   return sendAgain(req, res, withoutToken);

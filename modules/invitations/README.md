@@ -27,7 +27,8 @@ org name, brand) links to `/signup?inviteToken=…`. An owner or admin can also 
   `POST /api/organizations/:organizationId/invitations/:invitationId/link`.
 - Rights: an ACTIVE owner/admin of that org, or a platform admin — independent of
   `invitations.userFacing`. Any owner/admin lists, resends and revokes every pending invite of
-  the org (not only their own). Another org's invite (or a platform invite) on these routes → 404.
+  the org (not only their own); an expired `admin`/`owner` invite is resent by an owner or a
+  platform admin only. Another org's invite (or a platform invite) on these routes → 404.
   List, create and resend never return the token.
 - Copy link: `…/link` returns `{ url }`, the signup URL with the plain token. The role ceiling
   below applies (an admin gets 403 on an `admin`/`owner` invite); an invite that is not pending,
