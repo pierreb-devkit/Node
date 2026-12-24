@@ -4,6 +4,20 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Google and Apple sign-in: only the profile is kept (2026-12-24, #4504)
+
+- A Google or Apple sign-in no longer stores `accessToken` and `refreshToken` in `providerData` or `additionalProvidersData`. The stack never used them. The rest of the profile does not change, and nobody has to sign in again.
+- **Migration `users-drop-provider-tokens`, run at the next start:** it removes these two keys from the existing accounts. **It cannot be undone.** It can run twice, and logs a count only.
+
+### Action for downstream
+
+- Before the update, search the project for `providerData.accessToken`, `providerData.refreshToken` and the same keys under `additionalProvidersData`. Code that calls a provider's API needs its own store first.
+- A project with its own copy of the strategies, or an older `strategies/local/` folder, removes the two lines there too, else new accounts keep the tokens.
+- Sign in with Apple: Apple expects an app to revoke the sign-in when an account is deleted, and that call needs a token ([TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)). The stack never made it. Without a token, tell the person to remove the access in their Apple account settings.
+- With a rolling update, an old instance can still store tokens for a few minutes after the migration. Run `up()` again once it is stopped if that matters to you.
+
+---
+
 ## Resending an expired invitation renews it (2026-12-24, #4498)
 
 - Resending an expired pending invitation (platform and organization routes) now gives it a new end date, `config.sign.inviteExpiresInDays` from now. Its link works again; the token does not change. Before, the email carried a dead link.
