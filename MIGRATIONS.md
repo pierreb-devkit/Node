@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## First-touch attribution on an OAuth signup (2026-12-24, #4490)
+
+- `GET /api/auth/:strategy` accepts `?attribution=` (JSON, same shape as the email signup): it waits in a 10-minute httpOnly `OAUTH_ATTRIBUTION` cookie and is stored on a new account only, when analytics is configured. `user_signed_up` then carries the same properties as an email signup. A missing or bad value is ignored. No stored shape change, no migration.
+- The request log shows `attribution=REDACTED`.
+
+### Action for downstream
+
+1. Run `/update-stack` on both stacks, Node first: an older Node ignores the param but writes it in its request log.
+2. A custom OAuth strategy passes `req.cookies?.OAUTH_ATTRIBUTION` as the fifth argument of `checkOAuthUserProfile`.
+
+---
+
 ## Copy an invite link, and join in one step from the invite email (2026-12-23, #4408)
 
 - New route `POST /api/organizations/:organizationId/invitations/:invitationId/link` (owner / admin): the signup link of a pending invite.

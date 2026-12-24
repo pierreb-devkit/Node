@@ -9,7 +9,8 @@ import UserService from '../../users/services/users.service.js';
 import Eligibility from '../services/auth.eligibility.js';
 import { computeSignupCapacity } from '../services/auth.signupCapacity.js';
 import { createOAuthState, isOAuthStateValid } from '../services/auth.oauthState.js';
-import SignupService, { isMailerConfigured, sendVerificationEmail } from '../services/auth.signup.service.js';
+import { parseOAuthAttribution } from '../services/auth.oauthAttribution.js';
+import SignupService, { attributionEventProperties, isMailerConfigured, sendVerificationEmail } from '../services/auth.signup.service.js';
 import config from '../../../config/index.js';
 import model from '../../../lib/middlewares/model.js';
 import responses from '../../../lib/helpers/responses.js';
@@ -328,6 +329,13 @@ const oauthCall = (req, res, next) => {
   } else {
     res.clearCookie('OAUTH_INVITE', cookieOptions);
   }
+  // Same for the first page and referrer of the visit, kept for a new account.
+  const attribution = parseOAuthAttribution(req.query?.attribution);
+  if (attribution) {
+    res.cookie('OAUTH_ATTRIBUTION', JSON.stringify(attribution), { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+  } else {
+    res.clearCookie('OAUTH_ATTRIBUTION', cookieOptions);
+  }
   // session: false — stateless JWT stack, no express-session middleware is mounted.
   return passport.authenticate(strategy, { session: false, state })(req, res, next);
 };
@@ -342,9 +350,10 @@ const oauthCall = (req, res, next) => {
  * @param {string} key - Provider key to lookup providerData (must be in ALLOWED_PROVIDER_KEYS)
  * @param {string} provider - OAuth provider name (must be in ALLOWED_PROVIDERS)
  * @param {string} [inviteToken] - token of the invite link the person came from, if any
+ * @param {string} [rawAttribution] - first-touch attribution as the browser sent it back (JSON), if any
  * @returns {Promise<Object>} sanitized user document (existing, linked, or newly created)
  */
-const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
+const checkOAuthUserProfile = async (profil, key, provider, inviteToken, rawAttribution) => {
   // Guard: validate provider and key against allowlists before using as dynamic object keys
   if (!ALLOWED_PROVIDERS.has(provider)) {
     throw new AppError('oAuth, unsupported provider', { status: 422, code: 'VALIDATION_ERROR', details: { provider } });
@@ -475,6 +484,9 @@ const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
       providerData: profil.providerData || null,
       emailVerified: !!profil.emailVerifiedByProvider,
     };
+    // Same gate as local signup: nothing reads it back without analytics.
+    const attribution = parseOAuthAttribution(rawAttribution);
+    if (attribution && AnalyticsService.isConfigured()) user.attribution = attribution;
     const result = model.getResultFromZod(user, UsersSchema.User);
     // check error
     const error = model.checkError(result);
@@ -484,8 +496,7 @@ const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
     const createdUser = await UserService.create(result.value);
 
     // Analytics — fire-and-forget, never break auth. Mirrors the local signup
-    // event (#4002/#4003); OAuth carries no attribution (the redirect has no
-    // body to carry it in), so no attribution properties here. This MUST only
+    // event (#4002/#4003), first-touch attribution included. This MUST only
     // fire on THIS branch (new account) — never on branches 1-3 above, which
     // resolve to an existing/linked user and are not a signup.
     try {
@@ -509,6 +520,7 @@ const checkOAuthUserProfile = async (profil, key, provider, inviteToken) => {
           invited: Boolean(oauthInvite),
           invitationId: oauthInvite ? String(oauthInvite.id) : null,
           invitedBy: oauthInvite?.invitedBy ? String(oauthInvite.invitedBy) : null,
+          ...attributionEventProperties(user.attribution),
         },
       });
     } catch (_) { /* analytics must not break auth */ }
@@ -678,6 +690,7 @@ const oauthCallback = async (req, res, next) => {
   }
   res.clearCookie('OAUTH_STATE', oauthStateCookieOptions(strategy));
   res.clearCookie('OAUTH_INVITE', oauthStateCookieOptions(strategy));
+  res.clearCookie('OAUTH_ATTRIBUTION', oauthStateCookieOptions(strategy));
   // Apple posts its errors in the form body, where the strategy does not look for them.
   if (typeof req.body?.error === 'string') {
     const err = { name: 'AuthorizationError', code: req.body.error };
