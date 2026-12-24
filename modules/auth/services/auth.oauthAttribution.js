@@ -3,8 +3,11 @@
  */
 import UsersSchema from '../../users/models/users.schema.js';
 
-/** A browser drops a cookie over 4096 bytes, name included: stay under it, once URL-encoded. */
-const MAX_ENCODED_LENGTH = 3500;
+/**
+ * Longest record, once URL-encoded: the cookie and the other headers of the start response
+ * must fit the 4 KB buffer a proxy may give them, else nobody can start the sign-in.
+ */
+const MAX_ENCODED_LENGTH = 2500;
 
 /** A path of the site itself, never `//host` nor `/\host`. */
 const OWN_PATH = /^\/(?![/\\])\S*$/;
