@@ -209,7 +209,8 @@ only when the resolved URL is HTTPS. A project that ships its own
 `mailer.partials.footer` (Level 2) and wants to render `unsubscribeUrl`
 itself only needs `{{unsubscribeUrl}}` in its template — it already reaches
 the layout context unconditionally (the allow-list in Level 2). For what
-each link resolves to, who gets it, and the opt-out mechanics, see
+each link resolves to and who gets it, see the `sendProductMail` JSDoc in
+`modules/users/services/users.service.js`; for the opt-out itself, see
 `modules/users/doc/guides/02-email-preferences.md` — not duplicated here.
 
 ## Migrating a template

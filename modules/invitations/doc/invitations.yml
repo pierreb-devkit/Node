@@ -7,7 +7,10 @@ paths:
     get:
       tags:
         - Invitations
-      summary: List signup invitations (admin only — JWT cookie)
+      summary: List signup invitations (session cookie)
+      description: Admins see every invitation. When `invitations.userFacing` is on, any signed-in user sees their own platform invitations; organization invitations are not in that list.
+      security:
+        - bearerAuth: []
       responses:
         '200':
           description: Invitation list
@@ -25,11 +28,14 @@ paths:
         '401':
           description: Not authenticated
         '403':
-          description: Not an admin
+          description: Not an admin, and `invitations.userFacing` is off
     post:
       tags:
         - Invitations
-      summary: Create + email a signup invitation (admin only — JWT cookie)
+      summary: Create + email a signup invitation (session cookie)
+      description: Admins; any signed-in user for their own invitations when `invitations.userFacing` is on.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -57,15 +63,22 @@ paths:
         '401':
           description: Not authenticated
         '403':
-          description: Not an admin
+          description: Not an admin, and `invitations.userFacing` is off
+        '409':
+          description: A pending invitation already exists for this email
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          description: Too many requests
 
   /api/invitations/{invitationId}:
     delete:
       tags:
         - Invitations
-      summary: Revoke a signup invitation (admin only — JWT cookie)
+      summary: Revoke a signup invitation (session cookie)
+      description: Admins only.
+      security:
+        - bearerAuth: []
       parameters:
         - name: invitationId
           in: path
@@ -81,6 +94,47 @@ paths:
           description: Not an admin
         '404':
           description: Invitation not found
+        '409':
+          description: Invitation is no longer pending
+
+  /api/invitations/{invitationId}/resend:
+    post:
+      tags:
+        - Invitations
+      summary: Re-send the email of a pending invitation (session cookie)
+      description: Admins only, even when `invitations.userFacing` is on. The email carries the existing link. An expired invitation gets a new end date, with the usual duration.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: invitationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation email re-sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Invitation'
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not an admin
+        '404':
+          description: Invitation not found
+        '409':
+          description: Invitation is no longer pending, or it expired and a newer one is pending for this email
+        '422':
+          description: Email sending is not configured
+        '500':
+          description: The email could not be sent
 
   /api/invitations/verify/{token}:
     get:
@@ -119,6 +173,8 @@ paths:
                             properties:
                               name:
                                 type: string
+        '429':
+          description: Too many requests
 
   /api/organizations/{organizationId}/invitations:
     parameters:
@@ -130,7 +186,9 @@ paths:
     get:
       tags:
         - Invitations
-      summary: List the organization's pending invitations (org owner/admin or platform admin — JWT cookie)
+      summary: List the organization's pending invitations (org owner/admin or platform admin — session cookie)
+      security:
+        - bearerAuth: []
       responses:
         '200':
           description: Pending invitations of the organization (token omitted)
@@ -154,12 +212,14 @@ paths:
     post:
       tags:
         - Invitations
-      summary: Invite an email into the organization (org owner/admin or platform admin — JWT cookie)
+      summary: Invite an email into the organization (org owner/admin or platform admin — session cookie)
       description: >
         Emails a signup link (`org-invite` template). Role defaults to `member`; only an owner
         or a platform admin may invite an `admin`/`owner`. Same guards as a platform invite:
         an existing account → 422 (add them as a member instead), one live invite per email
         platform-wide → 409. The token is never returned on this route (see `/link`).
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -198,12 +258,16 @@ paths:
           description: A pending invitation already exists for this email
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          description: Too many requests
 
   /api/organizations/{organizationId}/invitations/{invitationId}:
     delete:
       tags:
         - Invitations
-      summary: Revoke a pending invitation of the organization (org owner/admin or platform admin — JWT cookie)
+      summary: Revoke a pending invitation of the organization (org owner/admin or platform admin — session cookie)
+      security:
+        - bearerAuth: []
       parameters:
         - name: organizationId
           in: path
@@ -218,6 +282,8 @@ paths:
       responses:
         '200':
           description: Invitation revoked
+        '401':
+          description: Not authenticated
         '403':
           description: Not an owner/admin of this organization
         '404':
@@ -229,7 +295,9 @@ paths:
     post:
       tags:
         - Invitations
-      summary: Re-send a pending invitation of the organization (org owner/admin or platform admin — JWT cookie)
+      summary: Re-send a pending invitation of the organization (org owner/admin or platform admin — session cookie)
+      security:
+        - bearerAuth: []
       parameters:
         - name: organizationId
           in: path
@@ -243,26 +311,34 @@ paths:
             type: string
       responses:
         '200':
-          description: Invitation email re-sent with the existing link (token omitted)
+          description: Invitation email re-sent with the existing link (token omitted); an expired invitation gets a new end date
+        '401':
+          description: Not authenticated
         '403':
-          description: Not an owner/admin of this organization
+          description: Not an owner/admin of this organization, or an expired invitation with an elevated role and the caller is not an owner
         '404':
           description: Organization or invitation not found (an invitation of another organization reads as 404)
         '409':
-          description: Invitation is no longer pending
+          description: Invitation is no longer pending, or it expired and a newer one is pending for this email
         '422':
           description: Email sending is not configured
+        '429':
+          description: Too many requests
+        '500':
+          description: The email could not be sent
 
   /api/organizations/{organizationId}/invitations/{invitationId}/link:
     post:
       tags:
         - Invitations
-      summary: Get the signup link of a pending invitation, to copy (org owner/admin or platform admin — JWT cookie)
+      summary: Get the signup link of a pending invitation, to copy (org owner/admin or platform admin — session cookie)
       description: >
         The link opens the same single-use, expiring invitation as the invite email. A person who
         signs up with email + password through a copied link must still confirm the invited address
         before joining (with email verification `off` or no mailer configured, they join at signup,
         unverified); the link of the invite email skips that step.
+      security:
+        - bearerAuth: []
       parameters:
         - name: organizationId
           in: path
@@ -330,7 +406,7 @@ components:
           description: Organization the invitee joins (null for a platform invite)
         role:
           type: string
-          enum: [owner, admin, member]
+          enum: [owner, admin, member, null]
           nullable: true
           description: Role granted in organizationId (null for a platform invite)
         status:
@@ -359,6 +435,18 @@ components:
         invitedBy:
           type: string
           nullable: true
+        organizationId:
+          type: string
+          nullable: true
+          description: Organization the invitee joins (null for a platform invite)
+        role:
+          type: string
+          enum: [owner, admin, member, null]
+          nullable: true
+          description: Role granted in organizationId (null for a platform invite)
+        status:
+          type: string
+          enum: [pending, accepted, revoked]
         createdAt:
           type: string
           format: date-time
