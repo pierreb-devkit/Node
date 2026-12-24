@@ -16,6 +16,22 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Security: Node 26.15.1 is the minimum (2026-12-24, #4500)
+
+Every earlier Node 26 has a critical flaw in `JSON.parse()` ([CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)): a malformed JSON body, sent without an account, can crash the server and in some setups run code on it. A `try` / `catch` does not help. Node 22 and 24 are not affected.
+
+`.nvmrc` is now `26.15.1`, the Dockerfile pins that image by digest, and `engines.node` is `>=26.15.1`: with `engine-strict=true`, `npm ci` refuses an older version.
+
+### Action for downstream
+
+- Rebuild and redeploy the image, then check `node --version` in the running container.
+- **`.nvmrc` must hold the full version, `26.15.1`.** A bare `26` can resolve to an older version already on the CI runner.
+- Update every other image, CI pin and long-running script that uses Node 26.
+- A CI that installs this repository next to a client needs 26.15.1 too.
+- The digest does not move by itself: the next Node update changes `.nvmrc` and the Dockerfile together.
+
+---
+
 ## Resending an expired invitation renews it (2026-12-24, #4498)
 
 - Resending an expired pending invitation (platform and organization routes) now gives it a new end date, `config.sign.inviteExpiresInDays` from now. Its link works again; the token does not change. Before, the email carried a dead link.
