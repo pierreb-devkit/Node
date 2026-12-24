@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Breaking: the only owner of an organization with members cannot delete their account (2026-12-24, #4502)
+
+- `DELETE /api/users` and `DELETE /api/admin/users/:userId` now answer **409** `ORGANIZATION_NEEDS_NEW_OWNER` when the person is the only owner of an organization that has another active member. Nothing is deleted. Before, the organization was removed under its members.
+- The `description` can be shown as is: `"<organization name>" still has other members. Remove them before you delete this account.`
+- An owner alone in the organization, or an organization with a second owner: no change.
+
+### Action for downstream
+
+- A client that deletes accounts shows the `description`, like for `ORGANIZATION_HAS_LIVE_SUBSCRIPTION`.
+- A script or test that calls `UserService.remove` on such an owner removes the other memberships first.
+
+---
+
 ## Account deletion cleans avatars and invitations, and tells the modules (2026-12-24, #4502)
 
 - Deleting an account now also deletes the person's avatar files, erases their address from the invitations they received (a pending one is revoked) and clears `invitedBy` on the invitations they sent. Rows are kept. An erased row has `email: ''`. When the address was never verified, only the rows linked to the account are erased.

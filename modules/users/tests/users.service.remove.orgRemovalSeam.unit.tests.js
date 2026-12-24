@@ -260,4 +260,51 @@ describe('users.service.remove — sole-owner org deletion routes through the or
       expect(handler).not.toHaveBeenCalled();
     });
   });
+
+  describe('last owner of an organization with other members (#4502)', () => {
+    /**
+     * Answer count() per organization: one owner everywhere, `members` active members.
+     * @param {Object<string, number>} members - active members by organization id
+     * @returns {void}
+     */
+    const countMembers = (members) => mockMembershipServiceCount.mockImplementation(async ({ organizationId, role }) => (role ? 1 : members[organizationId]));
+
+    test('refuses before the guards and before any deletion, whichever organization it is', async () => {
+      mockMembershipServiceListByUser.mockResolvedValue([
+        { _id: 'm0', role: 'member', organizationId: { _id: 'orgY' }, status: 'active' },
+        { _id: 'mA', role: 'owner', organizationId: { _id: 'orgA', name: 'Alone' }, status: 'active' },
+        { _id: 'mB', role: 'owner', organizationId: { _id: 'orgB', name: 'Shared' }, status: 'active' },
+      ]);
+      countMembers({ orgA: 1, orgB: 2 });
+      const guard = jest.fn();
+      const handler = jest.fn();
+      onBeforeOrganizationRemoved(guard);
+      onUserRemoved(handler);
+
+      const message = '"Shared" still has other members. Remove them before you delete this account.';
+      await expect(UsersService.remove(ownerUser)).rejects.toMatchObject({
+        status: 409, code: 'ORGANIZATION_NEEDS_NEW_OWNER', message, description: message,
+      });
+
+      // Pending requests do not count: only ACTIVE members are looked up.
+      expect(mockMembershipServiceCount).toHaveBeenCalledWith({ organizationId: 'orgB', status: 'active' });
+      for (const never of [guard, handler, mockMembershipServiceDeleteMany, mockMembershipRepositoryDeleteMany, mockOrgRepositoryRemove, mockUserRepositoryRemove]) {
+        expect(never).not.toHaveBeenCalled();
+      }
+    });
+
+    test('names no organization when its name is unknown', async () => {
+      countMembers({ [orgId]: 3 });
+      await expect(UsersService.remove(ownerUser)).rejects.toThrow('An organization of this account still has other members.');
+    });
+
+    test('an organization with a second owner is kept, and only the membership goes', async () => {
+      mockMembershipServiceCount.mockResolvedValue(2);
+
+      await expect(UsersService.remove(ownerUser)).resolves.toEqual({ deletedCount: 1 });
+
+      expect(mockOrgRepositoryRemove).not.toHaveBeenCalled();
+      expect(mockMembershipServiceDeleteMany).toHaveBeenCalledWith({ _id: 'm1' });
+    });
+  });
 });

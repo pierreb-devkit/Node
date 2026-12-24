@@ -98,6 +98,7 @@ export default async () => {
 - **Refuse by throwing** an `AppError` with a 4xx status and a stable `code`; the first guard that throws stops the removal and its error reaches the client unchanged. Resolving lets the removal go on.
 - **Payload:** `{ organizationId, organization }` — the organization is still in the database.
 - **Every removal path** runs the guards: `DELETE /api/organizations/:id`, and account deletion (`DELETE /api/users`, `DELETE /api/admin/users/:userId`), which checks every organization the user solely owns before deleting anything. `OrganizationsService.assertRemovable(organization)` runs the guards without deleting.
+- **An organization is never removed under its members by an account deletion.** Before the guards, deleting the account of its only owner (self or admin) answers **409** `ORGANIZATION_NEEDS_NEW_OWNER` while another member is active. The person removes the members, then deletes the account. A client may also name another owner first (`PUT /api/organizations/:organizationId/members/:memberId` with `{ "role": "owner" }`). Deleting the organization itself works too, except when it is the person's last one (422). Pending requests do not count, and `DELETE /api/organizations/:id` is not concerned.
 
 Registered by the stack today:
 

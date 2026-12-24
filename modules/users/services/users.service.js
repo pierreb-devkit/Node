@@ -6,6 +6,7 @@ import _ from 'lodash';
 
 import config from '../../../config/index.js';
 import logger from '../../../lib/services/logger.js';
+import AppError from '../../../lib/helpers/AppError.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
 import getApiBaseUrl from '../../../lib/helpers/getApiBaseUrl.js';
 import mailer from '../../../lib/helpers/mailer/index.js';
@@ -434,7 +435,9 @@ const setEmailPreference = async (userId, kind, value) => {
 
 /**
  * @desc Function to remove a user from db and clean up associated memberships/orgs.
- *   Organizations the user solely owns are removed with them — but first every one of
+ *   The only owner of an organization that still has another ACTIVE member is refused:
+ *   an organization never disappears under its members (a pending request does not count).
+ *   Organizations the user is alone in are removed with them — but first every one of
  *   them goes through the org-removal guards (e.g. an optional module refusing a live
  *   paid subscription): a refusal aborts the whole deletion before anything is deleted.
  *   Once the user is deleted, the onUserRemoved handlers clean what still names the person,
@@ -444,7 +447,7 @@ const setEmailPreference = async (userId, kind, value) => {
  * @param {boolean} [options.rollback=false] - undoing a signup that failed: the handlers do not
  *   run, so the invitation sent to that address stays usable for the next try.
  * @returns {Promise<Object>} deletion result
- * @throws {AppError} A guard refusal (e.g. 409 ORGANIZATION_HAS_LIVE_SUBSCRIPTION).
+ * @throws {AppError} 409 ORGANIZATION_NEEDS_NEW_OWNER, or a guard refusal (e.g. 409 ORGANIZATION_HAS_LIVE_SUBSCRIPTION).
  */
 const remove = async (user, { rollback = false } = {}) => {
   const userId = user._id || user.id;
@@ -460,6 +463,15 @@ const remove = async (user, { rollback = false } = {}) => {
     if (ownerCount <= 1) {
       const name = membership.organizationId?.name;
       soleOwnedOrgs.set(String(orgId), name ? { _id: orgId, name } : { _id: orgId });
+    }
+  }
+
+  // Before the guards: nothing has been deleted yet, and every organization is checked.
+  for (const { _id: organizationId, name } of soleOwnedOrgs.values()) {
+    const members = await MembershipService.count({ organizationId, status: MEMBERSHIP_STATUSES.ACTIVE });
+    if (members > 1) {
+      const message = `${name ? `"${name}"` : 'An organization of this account'} still has other members. Remove them before you delete this account.`;
+      throw new AppError(message, { status: 409, code: 'ORGANIZATION_NEEDS_NEW_OWNER', description: message });
     }
   }
 

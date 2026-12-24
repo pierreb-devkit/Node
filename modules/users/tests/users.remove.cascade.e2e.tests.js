@@ -1,173 +1,130 @@
 /**
- * E2E test: user deletion cascades org cleanup so co-members can still sign in.
- * Repro from issue #3709: User A (sole owner) deleted → Org X removed.
- * User B (active member of Org X, currentOrganization=X) must be able to sign in
- * without 500, with currentOrganization cleared to null.
+ * E2E test: an account deletion never takes an organization away from its other members (#4502),
+ * and a member of a removed organization can still sign in (#3709).
  */
 import request from 'supertest';
-import path from 'path';
+import mongoose from 'mongoose';
+import { beforeAll, beforeEach, afterEach, afterAll, describe, test, expect } from '@jest/globals';
+
 import { bootstrap } from '../../../lib/app.js';
 import mongooseService from '../../../lib/services/mongoose.js';
 import config from '../../../config/index.js';
 
-describe('users.service.remove cascade (#3709):', () => {
-  let UserService;
-  let OrganizationsRepository;
-  let MembershipRepository;
-  let agent;
+describe('Account deletion of an organization owner:', () => {
+  let app;
+  let User;
+  let Organization;
+  let Membership;
+  let owner;
+  let member;
+  let orgX;
+  let membership;
+  const password = 'W@os.jsI$Aw3$0m3';
+  const originalOrganizations = config.organizations;
 
-  const originalOrganizations = { ...config.organizations };
+  /**
+   * Sign a user up, with their own organization.
+   * @param {string} name - fixture name
+   * @returns {Promise<{agent: Object, id: string, email: string, organization: Object}>} the signed-in user
+   */
+  const signup = async (name) => {
+    const agent = request.agent(app);
+    const email = `owner-removal-${name}@test.com`;
+    const res = await agent.post('/api/auth/signup').send({ firstName: 'Owner', lastName: 'Removal', email, password, provider: 'local' }).expect(200);
+    return { agent, id: res.body.user.id, email, organization: res.body.organization };
+  };
+
+  /**
+   * Delete every fixture row.
+   * @returns {Promise<void>}
+   */
+  const cleanup = async () => {
+    const users = await User.find({ email: /^owner-removal-/ }).select('_id').lean();
+    const ids = users.map((u) => u._id);
+    const rows = await Membership.find({ userId: { $in: ids } }).lean();
+    const orgIds = rows.map((m) => m.organizationId);
+    await Membership.deleteMany({ $or: [{ userId: { $in: ids } }, { organizationId: { $in: orgIds } }] });
+    await Organization.deleteMany({ _id: { $in: orgIds } });
+    await User.deleteMany({ _id: { $in: ids } });
+  };
 
   beforeAll(async () => {
-    try {
-      const init = await bootstrap();
-      UserService = (await import(path.resolve('./modules/users/services/users.service.js'))).default;
-      OrganizationsRepository = (await import(path.resolve('./modules/organizations/repositories/organizations.repository.js'))).default;
-      MembershipRepository = (await import(path.resolve('./modules/organizations/repositories/organizations.membership.repository.js'))).default;
-      agent = request.agent(init.app);
-    } catch (err) {
-      console.log(err);
-      expect(err).toBeFalsy();
-    }
+    app = (await bootstrap()).app;
+    User = mongoose.model('User');
+    Organization = mongoose.model('Organization');
+    Membership = mongoose.model('Membership');
+    config.organizations = { ...originalOrganizations, enabled: true, domainMatching: false };
+    await cleanup();
   });
+
+  beforeEach(async () => {
+    owner = await signup('a');
+    member = await signup('b');
+    orgX = String(owner.organization._id || owner.organization.id);
+    membership = await Membership.create({ userId: member.id, organizationId: orgX, role: 'member', status: 'active' });
+    await User.updateOne({ _id: member.id }, { $set: { currentOrganization: orgX } });
+  });
+
+  afterEach(cleanup);
 
   afterAll(async () => {
-    config.organizations = { ...originalOrganizations };
-    try {
-      await mongooseService.disconnect();
-    } catch (err) {
-      console.log(err);
-      expect(err).toBeFalsy();
-    }
+    config.organizations = originalOrganizations;
+    await mongooseService.disconnect();
   });
 
-  describe('User B can sign in after User A (sole owner) is deleted', () => {
-    let userA;
-    let userB;
-    let orgX;
-    let agentA;
-    let agentB;
+  test('the only owner is refused while another member is there, and nothing is deleted', async () => {
+    const { name } = await Organization.findById(orgX).lean();
+    const admin = await signup('admin');
+    await User.updateOne({ _id: admin.id }, { $set: { roles: ['user', 'admin'] } });
 
-    beforeAll(async () => {
-      config.organizations = { enabled: true, domainMatching: false };
-      agentA = request.agent(agent.app);
-      agentB = request.agent(agent.app);
-    });
+    for (const refused of [owner.agent.delete('/api/users'), admin.agent.delete(`/api/admin/users/${owner.id}`)]) {
+      const res = await refused.expect(409);
+      expect(res.body.errorCode).toBe('ORGANIZATION_NEEDS_NEW_OWNER');
+      expect(res.body.description).toBe(`"${name}" still has other members. Remove them before you delete this account.`);
+    }
 
-    afterAll(async () => {
-      // Best-effort cleanup
-      try {
-        if (userB) await UserService.remove(userB);
-      } catch (_) { /* cleanup */ }
-      try {
-        if (orgX) {
-          await MembershipRepository.deleteMany({ organizationId: orgX._id });
-          await OrganizationsRepository.deleteMany({ _id: orgX._id });
-        }
-      } catch (_) { /* cleanup */ }
-    });
+    expect(await User.exists({ _id: owner.id })).toBeTruthy();
+    expect(await Organization.exists({ _id: orgX })).toBeTruthy();
+    expect(await Membership.countDocuments({ organizationId: orgX })).toBe(2);
+  });
 
-    test('should not 500 on signin when currentOrganization points to a deleted org (issue #3709 repro)', async () => {
-      // Step 1: User A signs up — auto-creates Org X
-      try {
-        const resA = await agentA
-          .post('/api/auth/signup')
-          .send({
-            firstName: 'CascadeA',
-            lastName: 'User',
-            email: 'cascade-a-3709@test.com',
-            password: 'W@os.jsI$Aw3$0m3',
-            provider: 'local',
-          })
-          .expect(200);
-        userA = resA.body.user;
-        orgX = resA.body.organization;
-        expect(orgX).toBeDefined();
-        expect(orgX).not.toBeNull();
-      } catch (err) {
-        console.log(err);
-        expect(err).toBeFalsy();
-      }
+  test('once the members are removed, the account and its organization go', async () => {
+    await owner.agent.delete(`/api/organizations/${orgX}/members/${membership.id}`).expect(200);
 
-      // Step 2: User B signs up separately
-      try {
-        const resB = await agentB
-          .post('/api/auth/signup')
-          .send({
-            firstName: 'CascadeB',
-            lastName: 'User',
-            email: 'cascade-b-3709@test.com',
-            password: 'W@os.jsI$Aw3$0m3',
-            provider: 'local',
-          })
-          .expect(200);
-        userB = resB.body.user;
-      } catch (err) {
-        console.log(err);
-        expect(err).toBeFalsy();
-      }
+    await owner.agent.delete('/api/users').expect(200);
 
-      // Step 3: Directly create an ACTIVE membership for User B on Org X + set currentOrganization
-      // (bypassing invite flow for test speed)
-      try {
-        await MembershipRepository.create({
-          userId: userB._id || userB.id,
-          organizationId: orgX._id,
-          role: 'member',
-          status: 'active',
-        });
-        // Set User B's currentOrganization to Org X directly
-        await UserService.updateById(userB._id || userB.id, { currentOrganization: orgX._id });
-      } catch (err) {
-        console.log(err);
-        expect(err).toBeFalsy();
-      }
+    expect(await User.exists({ _id: owner.id })).toBeFalsy();
+    expect(await Organization.exists({ _id: orgX })).toBeFalsy();
+    await request(app).post('/api/auth/signin').send({ email: member.email, password }).expect(200);
+  });
 
-      // Step 4: Delete User A (sole owner of Org X) — this should cascade-delete Org X + all memberships
-      try {
-        const brutUserA = await UserService.getBrut({ id: userA.id });
-        await UserService.remove(brutUserA);
-        userA = null; // Mark as cleaned
-      } catch (err) {
-        console.log(err);
-        expect(err).toBeFalsy();
-      }
+  test('once another owner is named, the account goes and the organization stays', async () => {
+    await owner.agent.put(`/api/organizations/${orgX}/members/${membership.id}`).send({ role: 'owner' }).expect(200);
 
-      // Step 5: Verify Org X no longer exists
-      try {
-        const org = await OrganizationsRepository.get(orgX._id);
-        expect(org).toBeNull();
-      } catch (err) {
-        console.log(err);
-        expect(err).toBeFalsy();
-      }
+    await owner.agent.delete('/api/users').expect(200);
 
-      // Step 6: Verify User B's currentOrganization has been cleared (not left dangling)
-      try {
-        const brutUserB = await UserService.getBrut({ id: userB.id });
-        // currentOrganization must be null or undefined — not the deleted org ID
-        const currentOrgId = brutUserB.currentOrganization?._id || brutUserB.currentOrganization;
-        expect(currentOrgId == null || String(currentOrgId) !== String(orgX._id)).toBe(true);
-      } catch (err) {
-        console.log(err);
-        expect(err).toBeFalsy();
-      }
+    expect(await User.exists({ _id: owner.id })).toBeFalsy();
+    expect(await Organization.exists({ _id: orgX })).toBeTruthy();
+    expect(await Membership.countDocuments({ organizationId: orgX })).toBe(1);
+  });
 
-      // Step 7: User B signs in — must NOT 500 (was: "Cannot read properties of null (reading '_id')")
-      try {
-        const signinRes = await agentB
-          .post('/api/auth/signin')
-          .send({ email: 'cascade-b-3709@test.com', password: 'W@os.jsI$Aw3$0m3' })
-          .expect(200); // Must be 200, not 500
+  test('a pending request does not block the deletion', async () => {
+    await Membership.updateOne({ _id: membership._id }, { $set: { status: 'pending', source: 'join_request' } });
 
-        expect(signinRes.body.type).toBe('success');
-        // currentOrganization must NOT be the deleted Org X (could be null or User B's own org)
-        const signedInOrgId = signinRes.body.user.currentOrganization?._id || signinRes.body.user.currentOrganization;
-        expect(signedInOrgId == null || String(signedInOrgId) !== String(orgX._id)).toBe(true);
-      } catch (err) {
-        console.log(err);
-        expect(err).toBeFalsy();
-      }
-    });
+    await owner.agent.delete('/api/users').expect(200);
+
+    expect(await Organization.exists({ _id: orgX })).toBeFalsy();
+  });
+
+  test('a member whose current organization is removed can still sign in (#3709)', async () => {
+    // A second organization, so the "last organization" protection does not answer first.
+    const second = await Organization.create({ name: 'Owner removal second', slug: 'owner-removal-second', plan: 'free' });
+    await Membership.create({ userId: owner.id, organizationId: second._id, role: 'owner', status: 'active' });
+
+    await owner.agent.delete(`/api/organizations/${orgX}`).expect(200);
+
+    const res = await request(app).post('/api/auth/signin').send({ email: member.email, password }).expect(200);
+    const current = res.body.user.currentOrganization?._id || res.body.user.currentOrganization;
+    expect(String(current)).not.toBe(orgX);
   });
 });
