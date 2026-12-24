@@ -6,11 +6,11 @@ Breaking changes and upgrade notes for downstream projects.
 
 ## zod 4.6: some object keys are now required (2026-12-24, #4494)
 
-The lock file moves `cross-spawn`, `body-parser`, `ip-address` and `zod` to versions without known security alerts. With zod 4.6, an object key typed `z.unknown()`, `z.any()`, `z.custom()` or `z.coerce.string()` must be present, `z.unknown().nullable()` included. A missing key was accepted with zod 4.3. The stack schemas are not affected.
+The lock file moves `cross-spawn`, `body-parser`, `ip-address` and `zod` to versions without known security alerts. With zod 4.6, an object key typed `z.unknown()`, `z.any()`, `z.custom()`, `z.coerce.string()` or `z.coerce.boolean()` must be present, `z.unknown().nullable()` included. A missing key was accepted with zod 4.3. The stack schemas are not affected.
 
 ### Action for downstream
 
-- Search the project schemas for these types used as an object key. Where the key may be missing, add `.optional()`.
+- Search the project schemas for these types used as an object key. Where the key may be missing, add `.optional()`. For a `z.coerce.boolean()` flag, use `.default(false)` to keep the old value.
 - A default written as `z.preprocess(fn, X.optional())` no longer runs for a missing key: use `.default()`.
 
 ---
