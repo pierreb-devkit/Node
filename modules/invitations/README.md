@@ -36,7 +36,7 @@ org name, brand) links to `/signup?inviteToken=…`. An owner or admin can also 
   the token alone. The HMAC (`lib/invitations.mailProof.js`, over the invite id + token) proves the
   person opened the invited mailbox. It is computed, never stored, and never returned or logged.
   A missing or bad proof = the plain token. It is one invite: once used, revoked or expired, both
-  links are dead.
+  links are dead. Resending an expired one gives it a new end date, and both links work again.
 - Role: defaults to `member`; only an owner or a platform admin may invite an `admin`/`owner`
   (the same ceiling as adding a member — `organizations/lib/organizations.rights.js`).
 - Create keeps every platform guard: an existing account → 422 (add them as a member instead),

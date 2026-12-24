@@ -406,7 +406,7 @@ components:
           description: Organization the invitee joins (null for a platform invite)
         role:
           type: string
-          enum: [owner, admin, member]
+          enum: [owner, admin, member, null]
           nullable: true
           description: Role granted in organizationId (null for a platform invite)
         status:
@@ -441,7 +441,7 @@ components:
           description: Organization the invitee joins (null for a platform invite)
         role:
           type: string
-          enum: [owner, admin, member]
+          enum: [owner, admin, member, null]
           nullable: true
           description: Role granted in organizationId (null for a platform invite)
         status:
