@@ -54,7 +54,7 @@ export const sendVerificationEmail = async (user, verificationToken) => {
  * @param {Object|undefined} attribution - persisted attribution subdocument
  * @returns {Object} flattened snake_case properties, possibly empty
  */
-const attributionEventProperties = (attribution) => {
+export const attributionEventProperties = (attribution) => {
   if (!attribution || typeof attribution !== 'object') return {};
   const map = {
     referrer: 'referrer',
