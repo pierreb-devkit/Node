@@ -32,7 +32,7 @@ describe('parseOAuthAttribution:', () => {
     expect(parseOAuthAttribution(JSON.stringify({ landingPath, utmSource: 'news' }))).toEqual({ utmSource: 'news' });
   });
 
-  test.each([['javascript:alert(1)'], ['null/'], ['/path']])('drops the referrer %s, keeps the rest', (referrer) => {
+  test.each([['javascript:alert(1)'], ['null/'], ['/path'], ['https://#'], ['https://[invalid]']])('drops the referrer %s, keeps the rest', (referrer) => {
     expect(parseOAuthAttribution(JSON.stringify({ referrer, landingPath: '/' }))).toEqual({ landingPath: '/' });
   });
 
@@ -49,6 +49,7 @@ describe('parseOAuthAttribution:', () => {
     ['a field that is not text', '{"landingPath":{"$gt":""}}'],
     ['a field over its limit', JSON.stringify({ utmSource: 'a'.repeat(257) })],
     ['too long for a cookie', JSON.stringify({ landingPath: `/${'a'.repeat(2000)}`, referrer: `https://example.com/${'a'.repeat(2000)}` })],
+    ['too long once its escapes are read', `{"landingPath":"/${'\\u0800'.repeat(430)}"}`],
     ['too long for a cookie once encoded', JSON.stringify({ landingPath: `/${'"'.repeat(1000)}` })],
   ])('returns undefined when the value is %s', (_label, raw) => {
     expect(parseOAuthAttribution(raw)).toBeUndefined();

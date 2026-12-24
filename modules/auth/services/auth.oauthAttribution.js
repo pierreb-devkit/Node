@@ -21,10 +21,11 @@ const WEB_ADDRESS = /^https?:\/\/\S+$/i;
 export const parseOAuthAttribution = (raw) => {
   if (typeof raw !== 'string') return undefined;
   try {
-    if (encodeURIComponent(raw).length > MAX_ENCODED_LENGTH) return undefined;
     const attribution = UsersSchema.User.shape.attribution.parse(JSON.parse(raw));
     if (!OWN_PATH.test(attribution.landingPath)) delete attribution.landingPath;
-    if (!WEB_ADDRESS.test(attribution.referrer)) delete attribution.referrer;
+    if (!WEB_ADDRESS.test(attribution.referrer) || !URL.canParse(attribution.referrer)) delete attribution.referrer;
+    // Measured on the text the start route writes in the cookie, so the callback agrees.
+    if (encodeURIComponent(JSON.stringify(attribution)).length > MAX_ENCODED_LENGTH) return undefined;
     return Object.keys(attribution).length > 0 ? attribution : undefined;
   } catch {
     return undefined;

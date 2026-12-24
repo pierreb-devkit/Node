@@ -11,7 +11,7 @@ Breaking changes and upgrade notes for downstream projects.
 
 ### Action for downstream
 
-1. Run `/update-stack` on both stacks, Node first: an older Node ignores the param but writes it in its request log.
+1. Run `/update-stack` on both stacks, and deploy Node before Vue: an older Node ignores the param but writes it in its request log.
 2. A custom OAuth strategy passes `req.cookies?.OAUTH_ATTRIBUTION` as the fifth argument of `checkOAuthUserProfile`.
 
 ---
