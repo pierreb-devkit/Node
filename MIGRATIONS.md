@@ -13,7 +13,8 @@ Every earlier Node 26 has a critical flaw in `JSON.parse()` ([CVE-2026-143945](h
 ### Action for downstream
 
 - Rebuild and redeploy the image, then check `node --version` in the running container.
-- Update every other image, CI pin and long-running script that uses Node 26. A bare `26` in `.nvmrc` can resolve to an older version already on the CI runner.
+- **`.nvmrc` must hold the full version, `26.15.1`.** A bare `26` can resolve to an older version already on the CI runner.
+- Update every other image, CI pin and long-running script that uses Node 26.
 - A CI that installs this repository next to a client needs 26.15.1 too.
 - The digest does not move by itself: the next Node update changes `.nvmrc` and the Dockerfile together.
 
