@@ -235,6 +235,26 @@ describe('Organization invitations:', () => {
       }));
     });
 
+    test('resending an expired invite makes its link work again (#4498)', async () => {
+      const invite = await createInvite('rs-expired');
+      await Invitation.updateOne({ _id: invite._id }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+      expect((await agents.admin.post(orgPath(orgA, `/${invite.id}/link`))).status).toBe(409);
+      const res = await agents.admin.post(orgPath(orgA, `/${invite.id}/resend`));
+      expect(res.status).toBe(200);
+      expect(res.body.data.token).toBeUndefined();
+      expect((await agents.admin.post(orgPath(orgA, `/${invite.id}/link`))).status).toBe(200);
+    });
+
+    test('an org admin cannot renew an expired admin invite, an owner can (#4498)', async () => {
+      await agents.owner.post(orgPath(orgA)).send({ email: email('rs-elevated'), role: 'admin' }).expect(200);
+      const invite = await Invitation.findOne({ email: email('rs-elevated') });
+      const past = new Date(Date.now() - 1000);
+      await Invitation.updateOne({ _id: invite._id }, { $set: { expiresAt: past } });
+      expect((await agents.admin.post(orgPath(orgA, `/${invite.id}/resend`))).status).toBe(403);
+      expect((await Invitation.findById(invite._id)).expiresAt).toEqual(past);
+      expect((await agents.owner.post(orgPath(orgA, `/${invite.id}/resend`))).status).toBe(200);
+    });
+
     test('another org\'s invitation (or a platform invite) through this org → 404', async () => {
       await agents.outsider.post(orgPath(orgB)).send({ email: email('b1') });
       const other = await Invitation.findOne({ email: email('b1') });

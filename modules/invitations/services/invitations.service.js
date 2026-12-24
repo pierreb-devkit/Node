@@ -68,6 +68,22 @@ const inviteMailPayload = (invitation, { organization, inviter } = {}) => {
 };
 
 /**
+ * @desc The end date of an invitation created or renewed now.
+ * @returns {Date}
+ */
+const newExpiry = () => {
+  const days = config.sign?.inviteExpiresInDays || DEFAULT_INVITE_EXPIRES_IN_DAYS;
+  return new Date(Date.now() + days * 24 * 3600000);
+};
+
+/**
+ * @desc Whether the end date of an invitation has passed.
+ * @param {Object} invite - invitation document
+ * @returns {Boolean}
+ */
+const isExpired = (invite) => !!invite.expiresAt && invite.expiresAt.getTime() <= Date.now();
+
+/**
  * @desc Create an invitation for an email, generate a single-use token, persist,
  * and (best-effort) email the signup link. Token/expiry are server-controlled.
  *
@@ -154,12 +170,10 @@ const create = async (email, invitedBy, { organization, role } = {}) => {
     });
   }
   const token = crypto.randomBytes(20).toString('hex');
-  const days = config.sign?.inviteExpiresInDays || DEFAULT_INVITE_EXPIRES_IN_DAYS;
-  const expiresAt = new Date(Date.now() + days * 24 * 3600000);
   const invitation = await InvitationRepository.create({
     email: normalizedEmail,
     token,
-    expiresAt,
+    expiresAt: newExpiry(),
     invitedBy: inviterId,
     organizationId: organization ? organization._id || organization.id : null,
     role: organization ? role || MEMBERSHIP_ROLES.MEMBER : null,
@@ -202,7 +216,7 @@ const isUsable = (invite) => {
   // E2: a claimed-but-unfinalized invite must NOT read as valid (else the OAuth
   // email-resolved path or a concurrent token path could re-accept it → bypass).
   if (invite.consumingAt && !invite.acceptedAt) return false;
-  if (invite.expiresAt && invite.expiresAt.getTime() <= Date.now()) return false;
+  if (isExpired(invite)) return false;
   return true;
 };
 
@@ -568,17 +582,19 @@ const revoke = (id) => InvitationRepository.revoke(id);
 /**
  * @desc Re-send the invitation email for a still-PENDING invitation, with the
  * EXISTING token — never regenerated, so a previously emailed or copied link
- * stays valid. Unlike create()'s best-effort send, the email here IS the
- * operation: sendMail is awaited and a transport failure surfaces as an error.
+ * stays valid. An EXPIRED one first gets the end date a new invitation would (#4498),
+ * unless a newer live invitation exists for the email. Unlike create()'s best-effort
+ * send, the email here IS the operation: sendMail is awaited and a transport failure
+ * surfaces as an error.
  * An organization invite is re-sent with the `org-invite` email, naming the caller as
  * the inviter (whichever owner/admin resends it).
  * @param {String} id - invitation id
  * @param {Object} [inviter] - the user re-sending the email
- * @returns {Promise<Object>} the (unchanged) invitation
- * @throws {AppError} 404 unknown id, 409 not pending, 422 mailer unconfigured
+ * @returns {Promise<Object>} the invitation, with its new end date when it had expired
+ * @throws {AppError} 404 unknown id, 409 not pending or replaced by a newer live invitation, 422 mailer unconfigured
  */
 const resend = async (id, inviter) => {
-  const invitation = await InvitationRepository.get(id);
+  let invitation = await InvitationRepository.get(id);
   if (!invitation) {
     throw new AppError('No invitation with that identifier has been found', {
       status: 404,
@@ -586,19 +602,30 @@ const resend = async (id, inviter) => {
       details: { message: 'No invitation with that identifier has been found.' },
     });
   }
-  if (invitation.status !== 'pending') {
-    throw new AppError('Only pending invitations can be resent', {
-      status: 409,
-      code: 'CONFLICT',
-      details: { message: 'Only pending invitations can be resent.' },
-    });
-  }
+  const notPending = () => new AppError('Only pending invitations can be resent', {
+    status: 409,
+    code: 'CONFLICT',
+    details: { message: 'Only pending invitations can be resent.' },
+  });
+  if (invitation.status !== 'pending') throw notPending();
   if (!mails.isConfigured()) {
     throw new AppError('mailer is not configured', {
       status: 422,
       code: 'VALIDATION_ERROR',
       details: { message: 'Email sending is not configured on this server.' },
     });
+  }
+  if (isExpired(invitation)) {
+    // create() lets an expired invite be replaced: renewing it then would leave two live ones.
+    if (await InvitationRepository.findByEmail(invitation.email)) {
+      throw new AppError('A pending invitation already exists for this email', {
+        status: 409,
+        code: 'CONFLICT',
+        details: { message: 'A pending invitation already exists for this email.' },
+      });
+    }
+    invitation = await InvitationRepository.renew(id, newExpiry());
+    if (!invitation) throw notPending();
   }
   const organization = await targetOrganization(invitation);
   await mails.sendMail(inviteMailPayload(invitation, { organization, inviter }));

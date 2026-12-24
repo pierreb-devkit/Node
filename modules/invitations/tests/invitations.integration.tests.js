@@ -924,6 +924,62 @@ describe('Signup invitations:', () => {
       expect(mail.params.url).toContain(`inviteToken=${token}`); // SAME token
     });
 
+    describe('resend of an expired invitation (#4498)', () => {
+      const past = new Date(Date.now() - 1000);
+      let Invitation;
+
+      beforeAll(async () => {
+        Invitation = (await import('mongoose')).default.model('Invitation');
+      });
+
+      beforeEach(() => {
+        jest.spyOn(mails, 'isConfigured').mockReturnValue(true);
+        jest.spyOn(mails, 'sendMail').mockResolvedValue({});
+      });
+
+      test('the emailed link works again, with the usual end date and the same token', async () => {
+        const adminAgent = await createAdminAndSignin();
+        const { id, token, expiresAt } = (await adminAgent.post('/api/invitations').send({ email: 'ops-resend-expired@example.com' })).body.data;
+        await Invitation.updateOne({ _id: id }, { $set: { expiresAt: past } });
+        mails.sendMail.mockClear();
+
+        const res = await adminAgent.post(`/api/invitations/${id}/resend`);
+        expect(res.status).toBe(200);
+        const sent = new URL(mails.sendMail.mock.calls[0][0].params.url).searchParams.get('inviteToken');
+        expect(sent).toBe(token);
+        const check = await adminAgent.get(`/api/invitations/verify/${sent}`);
+        expect(check.body.data.valid).toBe(true);
+        const renewed = new Date(res.body.data.expiresAt).getTime();
+        expect(Math.abs(renewed - new Date(expiresAt).getTime())).toBeLessThan(60000);
+      });
+
+      test('409 when a newer live invitation exists for the email; the old one stays expired', async () => {
+        const adminAgent = await createAdminAndSignin();
+        const email = 'ops-resend-replaced@example.com';
+        const { id } = (await adminAgent.post('/api/invitations').send({ email })).body.data;
+        await Invitation.updateOne({ _id: id }, { $set: { expiresAt: past } });
+        await adminAgent.post('/api/invitations').send({ email }).expect(200);
+        mails.sendMail.mockClear();
+
+        const res = await adminAgent.post(`/api/invitations/${id}/resend`);
+        expect(res.status).toBe(409);
+        expect(mails.sendMail).not.toHaveBeenCalled();
+        expect((await Invitation.findById(id)).expiresAt).toEqual(past);
+      });
+
+      test.each(['accepted', 'revoked'])('an expired %s invitation still answers 409 and keeps its date', async (status) => {
+        const adminAgent = await createAdminAndSignin();
+        const { id } = (await adminAgent.post('/api/invitations').send({ email: `ops-resend-${status}@example.com` })).body.data;
+        await Invitation.updateOne({ _id: id }, { $set: { expiresAt: past, status } });
+        mails.sendMail.mockClear();
+
+        const res = await adminAgent.post(`/api/invitations/${id}/resend`);
+        expect(res.status).toBe(409);
+        expect(mails.sendMail).not.toHaveBeenCalled();
+        expect((await Invitation.findById(id)).expiresAt).toEqual(past);
+      });
+    });
+
     test('resend guards: 422 with the mailer unconfigured, 409 once non-pending', async () => {
       const adminAgent = await createAdminAndSignin();
       const created = await adminAgent.post('/api/invitations').send({ email: 'ops-resend-guards@example.com' });

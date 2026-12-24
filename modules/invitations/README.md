@@ -27,7 +27,8 @@ org name, brand) links to `/signup?inviteToken=…`. An owner or admin can also 
   `POST /api/organizations/:organizationId/invitations/:invitationId/link`.
 - Rights: an ACTIVE owner/admin of that org, or a platform admin — independent of
   `invitations.userFacing`. Any owner/admin lists, resends and revokes every pending invite of
-  the org (not only their own). Another org's invite (or a platform invite) on these routes → 404.
+  the org (not only their own); an expired `admin`/`owner` invite is resent by an owner or a
+  platform admin only. Another org's invite (or a platform invite) on these routes → 404.
   List, create and resend never return the token.
 - Copy link: `…/link` returns `{ url }`, the signup URL with the plain token. The role ceiling
   below applies (an admin gets 403 on an `admin`/`owner` invite); an invite that is not pending,
@@ -36,7 +37,7 @@ org name, brand) links to `/signup?inviteToken=…`. An owner or admin can also 
   the token alone. The HMAC (`lib/invitations.mailProof.js`, over the invite id + token) proves the
   person opened the invited mailbox. It is computed, never stored, and never returned or logged.
   A missing or bad proof = the plain token. It is one invite: once used, revoked or expired, both
-  links are dead.
+  links are dead. Resending an expired one gives it a new end date, and both links work again.
 - Role: defaults to `member`; only an owner or a platform admin may invite an `admin`/`owner`
   (the same ceiling as adding a member — `organizations/lib/organizations.rights.js`).
 - Create keeps every platform guard: an existing account → 422 (add them as a member instead),

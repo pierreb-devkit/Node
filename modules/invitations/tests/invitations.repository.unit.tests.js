@@ -200,4 +200,16 @@ describe('InvitationRepository', () => {
     expect(InvitationModel.deleteOne).not.toHaveBeenCalled();
     expect(result).toEqual({ id: 'i1', status: 'revoked' });
   });
+
+  test('renew sets the end date GUARDED on status:pending (#4498)', async () => {
+    const expiresAt = new Date();
+    exec.mockResolvedValue({ id: 'i1', expiresAt });
+    const result = await InvitationRepository.renew('i1', expiresAt);
+    expect(InvitationModel.findOneAndUpdate).toHaveBeenLastCalledWith(
+      { _id: 'i1', status: 'pending' },
+      { $set: { expiresAt } },
+      { returnDocument: 'after' },
+    );
+    expect(result).toEqual({ id: 'i1', expiresAt });
+  });
 });

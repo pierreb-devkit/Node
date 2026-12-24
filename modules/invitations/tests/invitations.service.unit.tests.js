@@ -13,6 +13,7 @@ jest.unstable_mockModule('../repositories/invitations.repository.js', () => ({
     list: jest.fn(),
     remove: jest.fn(),
     revoke: jest.fn(),
+    renew: jest.fn(),
     get: jest.fn(),
     findAccepted: jest.fn(),
     findByAcceptedUserId: jest.fn(),
@@ -583,6 +584,50 @@ describe('InvitationService.resend', () => {
     InvitationRepository.get.mockResolvedValue(pending);
     mockMailer.sendMail.mockRejectedValue(transportError);
     await expect(InvitationService.resend('i1')).rejects.toThrow('SMTP timeout');
+  });
+
+  test('a live invitation keeps its end date', async () => {
+    InvitationRepository.get.mockResolvedValue({ ...pending, expiresAt: new Date(Date.now() + 60000) });
+    await InvitationService.resend('i1');
+    expect(InvitationRepository.renew).not.toHaveBeenCalled();
+    expect(mockMailer.sendMail).toHaveBeenCalledTimes(1);
+  });
+
+  describe('expired invitation (#4498)', () => {
+    const expired = { ...pending, expiresAt: new Date(Date.now() - 1000) };
+
+    test('gets the usual new end date, then the same link is sent', async () => {
+      const renewed = { ...expired, expiresAt: new Date(Date.now() + 14 * 24 * 3600000) };
+      InvitationRepository.get.mockResolvedValue(expired);
+      InvitationRepository.renew.mockResolvedValue(renewed);
+      await expect(InvitationService.resend('i1')).resolves.toBe(renewed);
+      const [id, expiresAt] = InvitationRepository.renew.mock.calls[0];
+      expect(id).toBe('i1');
+      expect(Math.abs(expiresAt.getTime() - renewed.expiresAt.getTime())).toBeLessThan(5000);
+      expect(mockMailer.sendMail.mock.calls[0][0].params.url).toBe('http://localhost:3000/signup?inviteToken=tok-1');
+    });
+
+    test('409 when another live invitation exists for the email: nothing written, nothing sent', async () => {
+      InvitationRepository.get.mockResolvedValue(expired);
+      InvitationRepository.findByEmail.mockResolvedValue({ id: 'i2' });
+      await expect(InvitationService.resend('i1')).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+      expect(InvitationRepository.renew).not.toHaveBeenCalled();
+      expect(mockMailer.sendMail).not.toHaveBeenCalled();
+    });
+
+    test('409 when it stopped being pending meanwhile: nothing sent', async () => {
+      InvitationRepository.get.mockResolvedValue(expired);
+      InvitationRepository.renew.mockResolvedValue(null);
+      await expect(InvitationService.resend('i1')).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+      expect(mockMailer.sendMail).not.toHaveBeenCalled();
+    });
+
+    test('422 without a mailer: nothing written', async () => {
+      mockMailer.isConfigured.mockReturnValue(false);
+      InvitationRepository.get.mockResolvedValue(expired);
+      await expect(InvitationService.resend('i1')).rejects.toMatchObject({ status: 422 });
+      expect(InvitationRepository.renew).not.toHaveBeenCalled();
+    });
   });
 });
 
