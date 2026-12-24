@@ -8,6 +8,7 @@ components:
       scheme: bearer
       description: |
         Authenticate by sending an HTTP `Authorization: Bearer <token>` header.
+        The built-in sign-in session is read from the `TOKEN` cookie, not from this header.
     apiKeyAuth:
       type: http
       scheme: bearer
