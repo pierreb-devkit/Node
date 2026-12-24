@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## First-touch attribution on an OAuth signup (2026-12-24, #4490)
+
+- `GET /api/auth/:strategy` accepts `?attribution=` (JSON, same shape as the email signup): it waits in a 10-minute httpOnly `OAUTH_ATTRIBUTION` cookie and is stored on a new account only, when analytics is configured. `user_signed_up` then carries the same properties as an email signup. A missing or bad value is ignored. No stored shape change, no migration.
+- The request log shows `attribution=REDACTED`.
+
+### Action for downstream
+
+1. Run `/update-stack` on both stacks, and deploy Node before Vue: an older Node ignores the param but writes it in its request log.
+2. A custom OAuth strategy passes `req.cookies?.OAUTH_ATTRIBUTION` as the fifth argument of `checkOAuthUserProfile`.
+
+---
+
 ## Security: Node 26.15.1 is the minimum (2026-12-24, #4500)
 
 Every earlier Node 26 has a critical flaw in `JSON.parse()` ([CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)): a malformed JSON body, sent without an account, can crash the server and in some setups run code on it. A `try` / `catch` does not help. Node 22 and 24 are not affected.
