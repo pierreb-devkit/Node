@@ -4,6 +4,20 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Account deletion cleans avatars and invitations, and tells the modules (2026-12-24, #4502)
+
+- Deleting an account now also deletes the person's avatar files, erases their address from the invitations they received (a pending one is revoked) and clears `invitedBy` on the invitations they sent. Rows are kept. An erased row has `email: ''`. When the address was never verified, only the rows linked to the account are erased.
+- New hook `onUserRemoved(fn)` in `modules/organizations/lib/organizations.removal.registry.js`, payload `{ userId, email, emailVerified, organizationIds }`: see `modules/organizations/README.md` § User removal hook.
+- `UserService.remove(user, { rollback: true })` undoes a failed signup without running the handlers.
+- No new field, no config, no migration. Accounts deleted before the update are not cleaned.
+
+### Action for downstream
+
+- A module that keeps personal data by user registers an `onUserRemoved` handler in its own `*.init.js`.
+- A test that mocks the registry file and loads `uploads.init.js` or `invitations.init.js` adds `onUserRemoved` to its mock; one that loads the real `users.service.js` adds `runUserRemovedHandlers`.
+
+---
+
 ## Resending an expired invitation renews it (2026-12-24, #4498)
 
 - Resending an expired pending invitation (platform and organization routes) now gives it a new end date, `config.sign.inviteExpiresInDays` from now. Its link works again; the token does not change. Before, the email carried a dead link.

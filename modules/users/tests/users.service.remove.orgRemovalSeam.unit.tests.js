@@ -92,7 +92,8 @@ jest.unstable_mockModule('lodash', () => ({
 }));
 
 const { default: UsersService } = await import('../services/users.service.js');
-const { onBeforeOrganizationRemoved, onOrganizationRemoved, _reset } = await import('../../organizations/lib/organizations.removal.registry.js');
+const { default: logger } = await import('../../../lib/services/logger.js');
+const { onBeforeOrganizationRemoved, onOrganizationRemoved, onUserRemoved, _reset } = await import('../../organizations/lib/organizations.removal.registry.js');
 
 describe('users.service.remove — sole-owner org deletion routes through the org-removal seam (#3965):', () => {
   const orgId = 'orgX';
@@ -213,5 +214,50 @@ describe('users.service.remove — sole-owner org deletion routes through the or
     expect(mockMembershipRepositoryDeleteMany).not.toHaveBeenCalled();
     expect(mockMembershipServiceDeleteMany).not.toHaveBeenCalled();
     expect(mockUserRepositoryRemove).not.toHaveBeenCalled();
+  });
+
+  describe('onUserRemoved handlers (#4502)', () => {
+    const user = { _id: 'uid', id: 'uid', email: ' Gone@Test.com ', emailVerified: true };
+
+    test('run after the deletion, with the address and the organizations that still exist', async () => {
+      mockMembershipServiceListByUser.mockResolvedValue([
+        { _id: 'm0', role: 'member', organizationId: { _id: 'orgKept' }, status: 'active' },
+        { _id: 'm1', role: 'owner', organizationId: { _id: orgId }, status: 'active' },
+      ]);
+      const handler = jest.fn(async () => { expect(mockUserRepositoryRemove).toHaveBeenCalledTimes(1); });
+      onUserRemoved(handler);
+
+      await expect(UsersService.remove(user)).resolves.toEqual({ deletedCount: 1 });
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith({ userId: 'uid', email: 'gone@test.com', emailVerified: true, organizationIds: ['orgKept'] });
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    test('each failure is logged with the user id only, and the deletion still succeeds', async () => {
+      const later = jest.fn();
+      onUserRemoved(async () => { throw new Error('cleanup down'); });
+      onUserRemoved(later);
+
+      await expect(UsersService.remove(user)).resolves.toEqual({ deletedCount: 1 });
+
+      expect(later).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      const [, details] = logger.error.mock.calls[0];
+      expect(details).toEqual({ userId: 'uid', message: 'cleanup down', stack: expect.any(String) });
+    });
+
+    test('never run when no user was deleted, or when a failed signup is rolled back', async () => {
+      const handler = jest.fn();
+      onUserRemoved(handler);
+
+      await UsersService.remove(user, { rollback: true });
+      mockUserRepositoryRemove.mockResolvedValueOnce({ deletedCount: 0 });
+      await UsersService.remove(user);
+      mockUserRepositoryRemove.mockRejectedValueOnce(new Error('db down'));
+      await expect(UsersService.remove(user)).rejects.toThrow('db down');
+
+      expect(handler).not.toHaveBeenCalled();
+    });
   });
 });

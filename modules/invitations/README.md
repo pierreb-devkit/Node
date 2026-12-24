@@ -53,6 +53,11 @@ org name, brand) links to `/signup?inviteToken=…`. An owner or admin can also 
 - Org removal revokes the org's pending invites (`onOrganizationRemoved`, `invitations.init.js`).
 - A member who is removed or leaves has their accepted invite revoked (`onBeforeMemberRemoved`,
   `invitations.init.js`): an invite joins once, coming back takes a new add.
+- A deleted account is erased from the invitations, platform ones included (`onUserRemoved`,
+  `invitations.init.js`): `email` becomes `''` on the rows they received (pending → revoked) and
+  `invitedBy` becomes `null` on the rows they sent, which stay valid. No row is deleted, so
+  `maxLifetime` still counts them. With an address never verified, rows found by that address alone
+  are left as they are: it may belong to somebody else.
 
 Signup join: a person signing up through an org invite JOINS that organization as an ACTIVE
 member with the invited role (`addedBy` = the inviter): no personal workspace, no signup grant,

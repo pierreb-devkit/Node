@@ -212,4 +212,25 @@ describe('InvitationRepository', () => {
     );
     expect(result).toEqual({ id: 'i1', expiresAt });
   });
+
+  test('anonymizeUser revokes the pending rows, erases the address and clears the inviter, deleting nothing (#4502)', async () => {
+    exec.mockResolvedValue({ modifiedCount: 1 });
+    await InvitationRepository.anonymizeUser('u1', 'a@b.co');
+    expect(InvitationModel.updateMany.mock.calls).toEqual([
+      [{ email: 'a@b.co', status: 'pending' }, { $set: { status: 'revoked', revokedAt: expect.any(Date) } }],
+      [{ email: 'a@b.co' }, { $set: { email: '' } }],
+      [{ acceptedUserId: 'u1' }, { $set: { email: '' } }],
+      [{ invitedBy: 'u1' }, { $set: { invitedBy: null } }],
+    ]);
+    expect(InvitationModel.deleteOne).not.toHaveBeenCalled();
+  });
+
+  test('anonymizeUser without an address matches by account only', async () => {
+    exec.mockResolvedValue({ modifiedCount: 1 });
+    await InvitationRepository.anonymizeUser('u1', null);
+    expect(InvitationModel.updateMany.mock.calls).toEqual([
+      [{ acceptedUserId: 'u1' }, { $set: { email: '' } }],
+      [{ invitedBy: 'u1' }, { $set: { invitedBy: null } }],
+    ]);
+  });
 });

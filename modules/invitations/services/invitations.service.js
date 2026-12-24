@@ -16,6 +16,7 @@ import mails from '../../../lib/helpers/mailer/index.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
 import logger from '../../../lib/services/logger.js';
 import AppError from '../../../lib/helpers/AppError.js';
+import { isObjectId } from '../../../lib/helpers/zod.js';
 import isGlobalAdmin from '../../../lib/helpers/isGlobalAdmin.js';
 import AnalyticsService from '../../../lib/services/analytics.js';
 
@@ -518,6 +519,25 @@ const revokeForOrganization = (organizationId) => InvitationRepository.revokeByO
 const revokeForMember = (organizationId, userId) => InvitationRepository.revokeAcceptedForMember(organizationId, userId);
 
 /**
+ * @desc Erase a removed user from the invitations (user-removal hook): their address where
+ * they were invited, their id where they invited. Rows stay, for the inviter's lifetime limit.
+ * An address never verified may belong to somebody else: invitations sent to it are left alone,
+ * else anyone could cancel them by opening then deleting an account with that address.
+ * @param {String} userId - the removed user
+ * @param {String} email - their address, read before the deletion
+ * @param {Boolean} emailVerified - whether they proved it is theirs
+ * @returns {Promise<void>}
+ * @throws {AppError} on an invalid id or an empty address: nothing is changed
+ */
+const anonymizeUser = async (userId, email, emailVerified) => {
+  const address = typeof email === 'string' ? email.toLowerCase().trim() : '';
+  if (!isObjectId(userId) || !address) {
+    throw new AppError('Invitation: invalid user id or email for removal cleanup', { code: 'SERVICE_ERROR' });
+  }
+  await InvitationRepository.anonymizeUser(String(userId), emailVerified === true ? address : null);
+};
+
+/**
  * @desc Public verify (`GET /api/invitations/verify/:token`): whether the token is a
  * valid invite, its pinned email, and — for an organization invite — the org's NAME only
  * (`organization: { name }`, else null). A removed org reads as null.
@@ -670,6 +690,7 @@ export default {
   listForOrganization,
   revokeForOrganization,
   revokeForMember,
+  anonymizeUser,
   verify,
   get,
   revoke,
