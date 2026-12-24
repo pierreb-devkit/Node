@@ -64,8 +64,12 @@ paths:
           description: Not authenticated
         '403':
           description: Not an admin, and `invitations.userFacing` is off
+        '409':
+          description: A pending invitation already exists for this email
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          description: Too many requests
 
   /api/invitations/{invitationId}:
     delete:
@@ -90,6 +94,47 @@ paths:
           description: Not an admin
         '404':
           description: Invitation not found
+        '409':
+          description: Invitation is no longer pending
+
+  /api/invitations/{invitationId}/resend:
+    post:
+      tags:
+        - Invitations
+      summary: Re-send the email of a pending invitation (session cookie)
+      description: Admins only, even when `invitations.userFacing` is on. The email carries the existing link.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: invitationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation email re-sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Invitation'
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not an admin
+        '404':
+          description: Invitation not found
+        '409':
+          description: Invitation is no longer pending
+        '422':
+          description: Email sending is not configured
+        '500':
+          description: The email could not be sent
 
   /api/invitations/verify/{token}:
     get:
@@ -128,6 +173,8 @@ paths:
                             properties:
                               name:
                                 type: string
+        '429':
+          description: Too many requests
 
   /api/organizations/{organizationId}/invitations:
     parameters:
@@ -211,6 +258,8 @@ paths:
           description: A pending invitation already exists for this email
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          description: Too many requests
 
   /api/organizations/{organizationId}/invitations/{invitationId}:
     delete:
@@ -233,6 +282,8 @@ paths:
       responses:
         '200':
           description: Invitation revoked
+        '401':
+          description: Not authenticated
         '403':
           description: Not an owner/admin of this organization
         '404':
@@ -261,6 +312,8 @@ paths:
       responses:
         '200':
           description: Invitation email re-sent with the existing link (token omitted)
+        '401':
+          description: Not authenticated
         '403':
           description: Not an owner/admin of this organization
         '404':
@@ -269,6 +322,10 @@ paths:
           description: Invitation is no longer pending
         '422':
           description: Email sending is not configured
+        '429':
+          description: Too many requests
+        '500':
+          description: The email could not be sent
 
   /api/organizations/{organizationId}/invitations/{invitationId}/link:
     post:
