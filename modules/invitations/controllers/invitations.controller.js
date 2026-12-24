@@ -106,12 +106,19 @@ const resend = async (req, res) => {
 /**
  * @desc Organization route: re-send a pending invitation of THIS organization. Rights
  * (owner/admin of the org or platform admin) and org scoping are enforced by
- * `requireOrganizationManager` + `invitationInOrganization` before this runs.
+ * `requireOrganizationManager` + `invitationInOrganization` before this runs. Resending an
+ * EXPIRED invitation renews it, so the role ceiling of create applies to it (#4498).
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
- * @returns {Promise<void>} Sends HTTP 200 with the invitation (no token), 409 when not pending, or the error's own status
+ * @returns {Promise<void>} Sends HTTP 200 with the invitation (no token), 403 to renew above the role ceiling, 409 when not pending, or the error's own status
  */
-const organizationResend = (req, res) => sendAgain(req, res, withoutToken);
+const organizationResend = async (req, res) => {
+  const { expiresAt, role } = req.invitation;
+  if (expiresAt && expiresAt.getTime() <= Date.now() && !canGrantRole(req.user, req.membership, role)) {
+    return responses.error(res, 403, 'Forbidden', 'Only owners can renew an elevated role invitation')();
+  }
+  return sendAgain(req, res, withoutToken);
+};
 
 /**
  * @desc Shared resend body for the platform and organization routes.

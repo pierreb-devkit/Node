@@ -102,7 +102,7 @@ paths:
       tags:
         - Invitations
       summary: Re-send the email of a pending invitation (session cookie)
-      description: Admins only, even when `invitations.userFacing` is on. The email carries the existing link.
+      description: Admins only, even when `invitations.userFacing` is on. The email carries the existing link. An expired invitation gets a new end date, with the usual duration.
       security:
         - bearerAuth: []
       parameters:
@@ -130,7 +130,7 @@ paths:
         '404':
           description: Invitation not found
         '409':
-          description: Invitation is no longer pending
+          description: Invitation is no longer pending, or it expired and a newer one is pending for this email
         '422':
           description: Email sending is not configured
         '500':
@@ -311,15 +311,15 @@ paths:
             type: string
       responses:
         '200':
-          description: Invitation email re-sent with the existing link (token omitted)
+          description: Invitation email re-sent with the existing link (token omitted); an expired invitation gets a new end date
         '401':
           description: Not authenticated
         '403':
-          description: Not an owner/admin of this organization
+          description: Not an owner/admin of this organization, or an expired invitation with an elevated role and the caller is not an owner
         '404':
           description: Organization or invitation not found (an invitation of another organization reads as 404)
         '409':
-          description: Invitation is no longer pending
+          description: Invitation is no longer pending, or it expired and a newer one is pending for this email
         '422':
           description: Email sending is not configured
         '429':
@@ -435,6 +435,18 @@ components:
         invitedBy:
           type: string
           nullable: true
+        organizationId:
+          type: string
+          nullable: true
+          description: Organization the invitee joins (null for a platform invite)
+        role:
+          type: string
+          enum: [owner, admin, member]
+          nullable: true
+          description: Role granted in organizationId (null for a platform invite)
+        status:
+          type: string
+          enum: [pending, accepted, revoked]
         createdAt:
           type: string
           format: date-time

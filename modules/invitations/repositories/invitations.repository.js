@@ -223,6 +223,16 @@ const revoke = (id) =>
   ).exec();
 
 /**
+ * @desc Set a new end date on a PENDING invitation (resend of an expired one). Guarded on
+ * status like revoke(): an accepted or revoked invitation is never brought back.
+ * @param {String} id
+ * @param {Date} expiresAt
+ * @returns {Promise<Object|null>} the renewed doc, or null when missing / not pending
+ */
+const renew = (id, expiresAt) =>
+  Invitation.findOneAndUpdate({ _id: id, status: 'pending' }, { $set: { expiresAt } }, { returnDocument: 'after' }).exec();
+
+/**
  * @desc Revoke every PENDING invitation of an organization (org removal). Same soft
  * revoke as revoke(): accepted rows are untouched. An invalid id is a no-op — a
  * null/undefined organizationId would otherwise match every platform invite.
@@ -254,4 +264,4 @@ const revokeAcceptedForMember = (organizationId, userId) =>
     ).exec()
     : null);
 
-export default { create, findByToken, findByEmail, countByInvitedBy, claim, finalize, release, releaseStaleClaims, list, findAccepted, findByAcceptedUserId, findOrganizationJoin, get, revoke, revokeByOrganization, revokeAcceptedForMember };
+export default { create, findByToken, findByEmail, countByInvitedBy, claim, finalize, release, releaseStaleClaims, list, findAccepted, findByAcceptedUserId, findOrganizationJoin, get, revoke, renew, revokeByOrganization, revokeAcceptedForMember };

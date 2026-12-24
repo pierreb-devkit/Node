@@ -4,6 +4,18 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Resending an expired invitation renews it (2026-12-24, #4498)
+
+- Resending an expired pending invitation (platform and organization routes) now gives it a new end date, `config.sign.inviteExpiresInDays` from now. Its link works again; the token does not change. Before, the email carried a dead link.
+- Two new refusals, for an expired invitation only: 409 when a newer invitation is pending for the same email, and 403 when an organization admin resends an invitation with an admin or owner role (only an owner can create one).
+- No new field, no config, no migration.
+
+### Action for downstream
+
+- None. A project that wraps the invitations repository adds `renew(id, expiresAt)`.
+
+---
+
 ## zod 4.6: some object keys are now required (2026-12-24, #4494)
 
 The lock file moves `cross-spawn`, `body-parser`, `ip-address` and `zod` to versions without known security alerts. With zod 4.6, an object key typed `z.unknown()`, `z.any()`, `z.custom()`, `z.coerce.string()` or `z.coerce.boolean()` must be present, `z.unknown().nullable()` included. A missing key was accepted with zod 4.3. The stack schemas are not affected.
