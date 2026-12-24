@@ -234,15 +234,19 @@ const countSigninAttempt = (id, options) => UserRepository.countSigninAttempt(id
  *   `config.api.*`, the server's own BIND settings, ONLY when `domain` is
  *   empty), never `getBaseUrl()` (`config.cors.origin`, the frontend
  *   origin) — those two can be, and in a real deployment usually are,
- *   different hosts. Always added to `params`, but the `List-Unsubscribe` /
- *   `List-Unsubscribe-Post` headers (RFC 8058) are added ONLY when this URL
- *   is HTTPS — the RFC requires it, and `getApiBaseUrl()` can still resolve
+ *   different hosts. The resolved origin must be the API's real public HTTPS
+ *   one, else the link in the mail is broken: a `config.domain` without a
+ *   scheme gets an `https://api.` prefix (`example.com` gives
+ *   `https://api.example.com`), one with a scheme is used as it is. Always
+ *   added to `params`, but the `List-Unsubscribe` / `List-Unsubscribe-Post`
+ *   headers (RFC 8058) are added ONLY when this URL is HTTPS — the RFC requires it, and `getApiBaseUrl()` can still resolve
  *   to `http://` (an explicit `http://` scheme in `config.domain`, or the
  *   `config.api.*` fallback's own `protocol`, e.g. local dev). A mail client
  *   offers a true one-click unsubscribe with no page and no login only once
  *   that condition holds.
  * - `emailSettingsUrl` — the human-readable footer link, to the frontend's
- *   account/profile page (`getBaseUrl()` + `config.users.emailSettingsPath`).
+ *   account/profile page (`getBaseUrl()` + `config.users.emailSettingsPath`),
+ *   rendered by the default footer partial (`config/templates/_layout/footer.html`).
  *   `undefined` (link omitted entirely) when `getBaseUrl()` is empty —
  *   otherwise the footer would render a bare relative path, meaningless
  *   outside a browser tab already on that origin. `unsubscribeUrl` is kept

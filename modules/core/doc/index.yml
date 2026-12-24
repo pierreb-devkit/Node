@@ -6,9 +6,9 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
       description: |
         Authenticate by sending an HTTP `Authorization: Bearer <token>` header.
+        The built-in sign-in session is read from the `TOKEN` cookie, not from this header.
     apiKeyAuth:
       type: http
       scheme: bearer
@@ -53,7 +53,7 @@ components:
 
   responses:
     Unauthorized:
-      description: Missing or invalid JWT token — Passport JWT middleware returns 401 with an empty body (no JSON envelope)
+      description: Missing, invalid or expired credentials
 
     Forbidden:
       description: Insufficient permissions (CASL policy denied)
