@@ -20,7 +20,7 @@ Send both fields together: this call replaces the whole `emailPreferences` objec
 
 ## One-click unsubscribe
 
-Product email carries a one-click unsubscribe link (RFC 8058). A mail client that supports it can turn a kind off with no login and no page, by calling:
+Product email supports one-click unsubscribe (RFC 8058). A mail client that offers it can turn a kind off with no login and no page, by calling:
 
 ```http
 POST /api/users/unsubscribe/:token

@@ -235,8 +235,8 @@ const countSigninAttempt = (id, options) => UserRepository.countSigninAttempt(id
  *   empty), never `getBaseUrl()` (`config.cors.origin`, the frontend
  *   origin) — those two can be, and in a real deployment usually are,
  *   different hosts. `config.domain` must resolve to the API's real public
- *   HTTPS origin, else the link in the mail is broken. Always added to `params`, but the `List-Unsubscribe` /
- *   `List-Unsubscribe-Post` headers (RFC 8058) are added ONLY when this URL
+ *   HTTPS origin, else the link in the mail is broken. Always added to
+ *   `params`, but the `List-Unsubscribe` / `List-Unsubscribe-Post` headers (RFC 8058) are added ONLY when this URL
  *   is HTTPS — the RFC requires it, and `getApiBaseUrl()` can still resolve
  *   to `http://` (an explicit `http://` scheme in `config.domain`, or the
  *   `config.api.*` fallback's own `protocol`, e.g. local dev). A mail client
