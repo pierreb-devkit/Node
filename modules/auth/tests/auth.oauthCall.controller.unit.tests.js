@@ -121,7 +121,7 @@ describe('auth.controller oauthCall:', () => {
     AuthController.oauthCall({ params: { strategy: 'google' }, query: { inviteToken: 'ab12-c_d.ef' } }, res, jest.fn());
 
     expect(res.cookie).toHaveBeenCalledWith('OAUTH_INVITE', 'ab12-c_d.ef', expect.objectContaining({ httpOnly: true, maxAge: 600000 }));
-    expect(res.clearCookie).not.toHaveBeenCalled();
+    expect(res.clearCookie).not.toHaveBeenCalledWith('OAUTH_INVITE', expect.anything());
   });
 
   test.each([

@@ -264,4 +264,25 @@ const revokeAcceptedForMember = (organizationId, userId) =>
     ).exec()
     : null);
 
-export default { create, findByToken, findByEmail, countByInvitedBy, claim, finalize, release, releaseStaleClaims, list, findAccepted, findByAcceptedUserId, findOrganizationJoin, get, revoke, renew, revokeByOrganization, revokeAcceptedForMember };
+/**
+ * @desc Erase a removed user from the invitations (user-removal cleanup): the address on the
+ * rows sent to them (matched by address or by the account that accepted), and their id on the
+ * rows they sent. A pending row addressed to them is revoked, so its link is dead. Rows are
+ * kept, never deleted: every row a person sent counts toward their lifetime limit, so
+ * deleting an invitee's row would give the inviter a free slot. Caller validates both values.
+ * @param {String} userId - the removed user's id
+ * @param {String|null} email - the removed user's address, lowercased and trimmed; null when there
+ *   is none or it was never verified: rows are then matched by account only, never by an address nobody proved
+ * @returns {Promise<void>}
+ */
+const anonymizeUser = async (userId, email) => {
+  if (email) {
+    await Invitation.updateMany({ email, status: 'pending' }, { $set: { status: 'revoked', revokedAt: new Date(), email: '' } }).exec();
+    // Never a pending row here: one created in between must not lose the address it is tied to.
+    await Invitation.updateMany({ email, status: { $ne: 'pending' } }, { $set: { email: '' } }).exec();
+  }
+  await Invitation.updateMany({ acceptedUserId: userId }, { $set: { email: '' } }).exec();
+  await Invitation.updateMany({ invitedBy: userId }, { $set: { invitedBy: null } }).exec();
+};
+
+export default { create, findByToken, findByEmail, countByInvitedBy, claim, finalize, release, releaseStaleClaims, list, findAccepted, findByAcceptedUserId, findOrganizationJoin, get, revoke, renew, revokeByOrganization, revokeAcceptedForMember, anonymizeUser };

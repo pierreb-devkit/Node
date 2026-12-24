@@ -18,6 +18,63 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Breaking: the only owner of an organization with members cannot delete their account (2026-12-24, #4502)
+
+- `DELETE /api/users` and `DELETE /api/admin/users/:userId` now answer **409** `ORGANIZATION_NEEDS_NEW_OWNER` when the person is the only owner of an organization that has another active member. Nothing is deleted. Before, the organization was removed under its members.
+- The `description` can be shown as is: `"<organization name>" still has other members. Remove them before you delete this account.`
+- No change for an owner alone in the organization, for an organization with a second owner, or for a pending request.
+- With `organizations.enabled: false`, a normal signup has its own hidden organization with one member, so nothing changes. Teams created before the switch was turned off, or by invitation, are still concerned.
+
+### Action for downstream
+
+- A client that deletes accounts shows the `description`, like for `ORGANIZATION_HAS_LIVE_SUBSCRIPTION`.
+- The person must have a way out: a page to remove the members (`DELETE /api/organizations/:organizationId/members/:memberId`), or to name another owner (`PUT` on the same route, `{ "role": "owner" }`).
+- A script or test that calls `UserService.remove` on such an owner removes the other memberships, or the organization, first.
+
+---
+
+## Account deletion cleans avatars and invitations, and tells the modules (2026-12-24, #4502)
+
+- Deleting an account now also deletes the person's avatar files, erases their address from the invitations they received (a pending one is revoked) and clears `invitedBy` on the invitations they sent. Rows are kept. An erased row has `email: ''`. When the address was never verified, only the rows linked to the account are erased.
+- New hook `onUserRemoved(fn)` in `modules/organizations/lib/organizations.removal.registry.js`, payload `{ userId, email, emailVerified, organizationIds }`: see `modules/organizations/README.md` § User removal hook.
+- `UserService.remove(user, { rollback: true })` undoes a failed signup without running the handlers.
+- No new field, no config, no migration. Accounts deleted before the update are not cleaned.
+
+### Action for downstream
+
+- A module that keeps personal data by user registers an `onUserRemoved` handler in its own `*.init.js`.
+- A test that mocks the registry file and loads `uploads.init.js` or `invitations.init.js` adds `onUserRemoved` to its mock; one that loads the real `users.service.js` adds `runUserRemovedHandlers`.
+
+---
+
+## First-touch attribution on an OAuth signup (2026-12-24, #4490)
+
+- `GET /api/auth/:strategy` accepts `?attribution=` (JSON, same shape as the email signup): it waits in a 10-minute httpOnly `OAUTH_ATTRIBUTION` cookie and is stored on a new account only, when analytics is configured. `user_signed_up` then carries the same properties as an email signup. A missing or bad value is ignored. No stored shape change, no migration.
+- The request log shows `attribution=REDACTED`.
+
+### Action for downstream
+
+1. Run `/update-stack` on both stacks, and deploy Node before Vue: an older Node ignores the param but writes it in its request log.
+2. A custom OAuth strategy passes `req.cookies?.OAUTH_ATTRIBUTION` as the fifth argument of `checkOAuthUserProfile`.
+
+---
+
+## Security: Node 26.15.1 is the minimum (2026-12-24, #4500)
+
+Every earlier Node 26 has a critical flaw in `JSON.parse()` ([CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)): a malformed JSON body, sent without an account, can crash the server and in some setups run code on it. A `try` / `catch` does not help. Node 22 and 24 are not affected.
+
+`.nvmrc` is now `26.15.1`, the Dockerfile pins that image by digest, and `engines.node` is `>=26.15.1`: with `engine-strict=true`, `npm ci` refuses an older version.
+
+### Action for downstream
+
+- Rebuild and redeploy the image, then check `node --version` in the running container.
+- **`.nvmrc` must hold the full version, `26.15.1`.** A bare `26` can resolve to an older version already on the CI runner.
+- Update every other image, CI pin and long-running script that uses Node 26.
+- A CI that installs this repository next to a client needs 26.15.1 too.
+- The digest does not move by itself: the next Node update changes `.nvmrc` and the Dockerfile together.
+
+---
+
 ## Resending an expired invitation renews it (2026-12-24, #4498)
 
 - Resending an expired pending invitation (platform and organization routes) now gives it a new end date, `config.sign.inviteExpiresInDays` from now. Its link works again; the token does not change. Before, the email carried a dead link.

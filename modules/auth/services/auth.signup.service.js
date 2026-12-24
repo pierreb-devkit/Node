@@ -54,7 +54,7 @@ export const sendVerificationEmail = async (user, verificationToken) => {
  * @param {Object|undefined} attribution - persisted attribution subdocument
  * @returns {Object} flattened snake_case properties, possibly empty
  */
-const attributionEventProperties = (attribution) => {
+export const attributionEventProperties = (attribution) => {
   if (!attribution || typeof attribution !== 'object') return {};
   const map = {
     referrer: 'referrer',
@@ -260,7 +260,7 @@ const signup = async (req) => {
    */
   const removeUser = async (createdUser, step) => {
     try {
-      await UserService.remove(createdUser);
+      await UserService.remove(createdUser, { rollback: true });
     } catch (cleanupErr) {
       logger.error(`[signup] user rollback failed after ${step} failure (orphan account)`, {
         userId: String(createdUser?.id ?? createdUser?._id),

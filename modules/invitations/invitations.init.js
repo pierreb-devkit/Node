@@ -2,7 +2,7 @@
  * Module dependencies
  */
 import { registerSignupEligibility } from '../auth/services/auth.eligibility.js';
-import { onBeforeMemberRemoved, onOrganizationRemoved } from '../organizations/lib/organizations.removal.registry.js';
+import { onBeforeMemberRemoved, onOrganizationRemoved, onUserRemoved } from '../organizations/lib/organizations.removal.registry.js';
 import { registerSignupMembershipResolver } from '../organizations/lib/organizations.signup.registry.js';
 import InvitationsService from './services/invitations.service.js';
 import invitationEvents from './lib/invitations.events.js';
@@ -186,6 +186,11 @@ export default async () => {
   // through is revoked with the membership; coming back takes a new add.
   onBeforeMemberRemoved(async ({ organizationId, userId }) => {
     await InvitationsService.revokeForMember(organizationId, userId);
+  });
+
+  // User removal: no invitation keeps the address or the id of a deleted account.
+  onUserRemoved(async ({ userId, email, emailVerified }) => {
+    await InvitationsService.anonymizeUser(userId, email, emailVerified);
   });
 
   // Mandatory: an unhandled 'error' emit would crash the process (mirrors billing.init.js).

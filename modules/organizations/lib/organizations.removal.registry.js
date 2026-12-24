@@ -23,6 +23,30 @@
 const guards = new Set();
 const handlers = new Set();
 const memberHandlers = new Set();
+const userHandlers = new Set();
+
+/**
+ * @desc Run handlers one after the other, isolating each: a failing one never stops the
+ *   next, and every failure is re-raised together once the full run completes.
+ * @param {Set<Function>} registered - the handlers to run
+ * @param {Object} payload - handed to each handler
+ * @param {string} label - names the hook in the error message
+ * @returns {Promise<void>}
+ * @throws {AggregateError} If one or more handlers threw — carries every handler error.
+ */
+const runIsolated = async (registered, payload, label) => {
+  const errors = [];
+  for (const fn of registered) {
+    try {
+      await fn(payload); // sequential: each handler must resolve before the next runs
+    } catch (err) {
+      errors.push(err); // isolate: a failing handler must not block the remaining ones
+    }
+  }
+  if (errors.length > 0) {
+    throw new AggregateError(errors, `${errors.length} ${label} handler(s) failed`);
+  }
+};
 
 /**
  * @function onBeforeOrganizationRemoved
@@ -73,19 +97,7 @@ export const onOrganizationRemoved = (fn) => {
  * @returns {Promise<void>}
  * @throws {AggregateError} If one or more handlers threw — carries every handler error.
  */
-export const runOrganizationRemovedHandlers = async (payload) => {
-  const errors = [];
-  for (const fn of handlers) {
-    try {
-      await fn(payload); // sequential: each handler must resolve before the next runs
-    } catch (err) {
-      errors.push(err); // isolate: a failing handler must not block the remaining ones
-    }
-  }
-  if (errors.length > 0) {
-    throw new AggregateError(errors, `${errors.length} organization-removed handler(s) failed`);
-  }
-};
+export const runOrganizationRemovedHandlers = (payload) => runIsolated(handlers, payload, 'organization-removed');
 
 /**
  * @function onBeforeMemberRemoved
@@ -115,6 +127,31 @@ export const runBeforeMemberRemovedHandlers = async (payload) => {
 };
 
 /**
+ * @function onUserRemoved
+ * @description Register a cleanup handler run once a user account is deleted. Use it to
+ *   delete or anonymize what still names that person. De-duped like the other handlers.
+ * @param {Function} fn - async (payload) => void; payload is { userId, email, emailVerified, organizationIds }.
+ * @returns {void}
+ */
+export const onUserRemoved = (fn) => {
+  if (typeof fn !== 'function') throw new TypeError('onUserRemoved: fn must be a function');
+  userHandlers.add(fn);
+};
+
+/**
+ * @function runUserRemovedHandlers
+ * @description Run every user-removal handler sequentially, isolated like
+ *   runOrganizationRemovedHandlers. The account is already gone: the caller logs, never rethrows.
+ * @param {{userId: string, email: string, emailVerified: boolean, organizationIds: string[]}} payload -
+ *   `email` is read before the deletion ('' when the account had none); `emailVerified` tells
+ *   whether the person proved it is theirs; `organizationIds` are the organizations
+ *   the person was an active member of and that still exist.
+ * @returns {Promise<void>}
+ * @throws {AggregateError} If one or more handlers threw — carries every handler error.
+ */
+export const runUserRemovedHandlers = (payload) => runIsolated(userHandlers, payload, 'user-removed');
+
+/**
  * @function _reset
  * @description Test helper — clears all registered guards and handlers.
  * @returns {void}
@@ -123,6 +160,7 @@ export const _reset = () => {
   guards.clear();
   handlers.clear();
   memberHandlers.clear();
+  userHandlers.clear();
 };
 
-export default { onBeforeOrganizationRemoved, runBeforeOrganizationRemovedGuards, onOrganizationRemoved, runOrganizationRemovedHandlers, onBeforeMemberRemoved, runBeforeMemberRemovedHandlers, _reset };
+export default { onBeforeOrganizationRemoved, runBeforeOrganizationRemovedGuards, onOrganizationRemoved, runOrganizationRemovedHandlers, onBeforeMemberRemoved, runBeforeMemberRemovedHandlers, onUserRemoved, runUserRemovedHandlers, _reset };

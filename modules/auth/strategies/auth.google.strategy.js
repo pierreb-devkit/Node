@@ -36,7 +36,7 @@ const prepare = async (req, accessToken, refreshToken, profile, cb) => {
   };
   // Save the user OAuth profile
   try {
-    const user = await auth.checkOAuthUserProfile(_profile, 'sub', 'google', req.cookies?.OAUTH_INVITE);
+    const user = await auth.checkOAuthUserProfile(_profile, 'sub', 'google', req.cookies?.OAUTH_INVITE, req.cookies?.OAUTH_ATTRIBUTION);
     return cb(null, user, { created: !!user._isOAuthSignup });
   } catch (err) {
     return cb(err);

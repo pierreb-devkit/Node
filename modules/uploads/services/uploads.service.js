@@ -93,10 +93,27 @@ const removeByOrganization = async (organizationId) => {
   return UploadRepository.removeByOrganization(String(organizationId));
 };
 
+/**
+ * @desc Delete a removed user's avatar files (user-removal cleanup). Files of every
+ * other kind are kept. An invalid id or a missing avatar kind throws
+ * before any lookup, so it can never widen the match.
+ * @param {String} userId - the removed user's ObjectId
+ * @return {Promise<{deleted: Number}>} number of files removed
+ * @throws {AppError} when userId is not a valid ObjectId, or no avatar kind is configured
+ */
+const removeAvatarsByUser = async (userId) => {
+  const kind = config.uploads?.avatar?.kind;
+  if (!isObjectId(userId) || !kind) {
+    throw new AppError('Upload: invalid user id or avatar kind for removal cleanup', { code: 'SERVICE_ERROR' });
+  }
+  return UploadRepository.removeByUserAndKind(String(userId), kind);
+};
+
 export default {
   get,
   getStream,
   remove,
   createFromBuffer,
   removeByOrganization,
+  removeAvatarsByUser,
 };

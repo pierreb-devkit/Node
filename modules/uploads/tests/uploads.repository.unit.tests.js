@@ -452,4 +452,19 @@ describe('UploadRepository unit tests:', () => {
       expect(mockBucket.delete).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('removeByUserAndKind', () => {
+    test('matches the user id in both shapes and the kind, whatever the organization id', async () => {
+      mockBucket.find = jest.fn(() => asCursor([{ _id: 'f1' }]));
+
+      await expect(UploadRepository.removeByUserAndKind('507f1f77bcf86cd799439011', 'avatar')).resolves.toEqual({ deleted: 1 });
+
+      const [filter] = mockBucket.find.mock.calls[0];
+      expect(filter['metadata.user'].$in[0].hex).toBe('507f1f77bcf86cd799439011');
+      expect(filter['metadata.user'].$in[1]).toBe('507f1f77bcf86cd799439011');
+      expect(filter['metadata.kind']).toBe('avatar');
+      expect(filter).not.toHaveProperty('metadata.organizationId');
+      expect(mockBucket.delete).toHaveBeenCalledWith('f1');
+    });
+  });
 });

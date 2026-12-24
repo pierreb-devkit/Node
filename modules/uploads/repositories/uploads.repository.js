@@ -313,24 +313,18 @@ const purgeUnreferenced = async (kind, collection, paths, graceMs) => {
 };
 
 /**
- * @desc Delete every GridFS file (metadata record + chunks) scoped to one
- * organization — org-removal cleanup. Matches `metadata.organizationId`
- * stored either as an ObjectId or as its hex string: writers hand metadata
- * to GridFS as-is (no Mongoose cast), so both shapes exist. The lookup goes
- * through the native bucket (no cast) and each file is removed with
- * `bucket.delete(_id)`, which drops its chunks too. A file already gone is
- * counted as deleted (same no-op rule as remove()); any other failure is
- * collected and re-raised once every file was tried.
- * @param {String} organizationId - the removed organization's ObjectId (24-hex string)
+ * @desc Delete every GridFS file (metadata record + chunks) matching a filter. The lookup
+ * goes through the native bucket (no cast) and each file is removed with
+ * `bucket.delete(_id)`, which drops its chunks too. A file already gone is counted as
+ * deleted (same no-op rule as remove()); any other failure is collected and re-raised
+ * once every file was tried.
+ * @param {Object} filter - native filter on the files collection
+ * @param {String} label - names the files in the error message
  * @returns {Promise<{deleted: Number}>} number of files removed
  * @throws {AggregateError} when one or more files could not be deleted
  */
-const removeByOrganization = async (organizationId) => {
-  const orgId = String(organizationId);
-  const cursor = bucket.find(
-    { 'metadata.organizationId': { $in: [new mongoose.Types.ObjectId(orgId), orgId] } },
-    { projection: { _id: 1 } },
-  );
+const deleteMatching = async (filter, label) => {
+  const cursor = bucket.find(filter, { projection: { _id: 1 } });
   let deleted = 0;
   const failures = [];
   for await (const file of cursor) {
@@ -349,11 +343,39 @@ const removeByOrganization = async (organizationId) => {
     const causes = failures.map(({ fileId, err }) => `${fileId}: ${err?.message ?? err}`).join('; ');
     throw new AggregateError(
       failures.map(({ err }) => err),
-      `Upload: ${failures.length} org-scoped file(s) could not be deleted — ${causes}`,
+      `Upload: ${failures.length} ${label} file(s) could not be deleted — ${causes}`,
     );
   }
   return { deleted };
 };
+
+/**
+ * @desc Match an id stored either as an ObjectId or as its hex string: writers hand
+ * metadata to GridFS as-is (no Mongoose cast), so both shapes exist.
+ * @param {String} id - 24-hex id
+ * @returns {Object} mongo condition
+ */
+const anyIdShape = (id) => ({ $in: [new mongoose.Types.ObjectId(String(id)), String(id)] });
+
+/**
+ * @desc Delete every file scoped to one organization (org-removal cleanup).
+ * @param {String} organizationId - the removed organization's ObjectId (24-hex string)
+ * @returns {Promise<{deleted: Number}>} number of files removed
+ * @throws {AggregateError} when one or more files could not be deleted
+ */
+const removeByOrganization = (organizationId) =>
+  deleteMatching({ 'metadata.organizationId': anyIdShape(organizationId) }, 'org-scoped');
+
+/**
+ * @desc Delete one user's files of one kind (user-removal cleanup). `metadata.organizationId`
+ * is not looked at: an old migration set it on every file that had a user, avatars included.
+ * @param {String} userId - the removed user's ObjectId (24-hex string)
+ * @param {String} kind - metadata.kind to match
+ * @returns {Promise<{deleted: Number}>} number of files removed
+ * @throws {AggregateError} when one or more files could not be deleted
+ */
+const removeByUserAndKind = (userId, kind) =>
+  deleteMatching({ 'metadata.user': anyIdShape(userId), 'metadata.kind': kind }, `user ${kind}`);
 
 export default {
   get,
@@ -361,4 +383,5 @@ export default {
   remove,
   purgeUnreferenced,
   removeByOrganization,
+  removeByUserAndKind,
 };
