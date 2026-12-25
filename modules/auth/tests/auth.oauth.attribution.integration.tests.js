@@ -1,6 +1,7 @@
 /**
  * Module dependencies.
  */
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import path from 'path';
 import passport from 'passport';
@@ -40,16 +41,17 @@ describe('OAuth signup attribution integration tests:', () => {
    * @param {string} strategy - 'google' or 'apple'
    * @param {string} [query] - value of the `attribution` query param
    * @param {string} [cookie] - cookie value the browser sends back instead of the one it got
+   * @param {Object|null} [user] - Apple's form field, which it sends on the first authorization only
    * @returns {Promise<{ begin: Object, end: Object }>} the two responses
    */
-  const roundTrip = async (strategy, query, cookie) => {
+  const roundTrip = async (strategy, query, cookie, user = { name: { firstName: 'New', lastName: 'OAuth' }, email }) => {
     const begin = await request(app).get(`/api/auth/${strategy}`).query(query === undefined ? {} : { attribution: query }).expect(302);
     let cookies = begin.headers['set-cookie'].map((c) => c.split(';')[0]).filter((c) => !c.endsWith('='));
     if (cookie !== undefined) cookies = [...cookies.filter((c) => !c.startsWith('OAUTH_ATTRIBUTION=')), `OAUTH_ATTRIBUTION=${encodeURIComponent(cookie)}`];
     const state = new URL(begin.headers.location).searchParams.get('state');
     const end = strategy === 'apple'
       ? await request(app).post('/api/auth/apple/callback').type('form').set('Cookie', cookies)
-        .send({ code: 'abc', state, user: JSON.stringify({ name: { firstName: 'New', lastName: 'OAuth' }, email }) })
+        .send({ code: 'abc', state, ...(user && { user: JSON.stringify(user) }) })
       : await request(app).get('/api/auth/google/callback').query({ code: 'abc', state }).set('Cookie', cookies);
     expect(end.status).toBe(302);
     expect(end.headers.location).toMatch(/\/token$/);
@@ -82,7 +84,7 @@ describe('OAuth signup attribution integration tests:', () => {
       emails: [{ value: email }],
       _json: { sub: 'oauth-attribution', email, email_verified: true },
     });
-    passport._strategy('apple')._oauth2.getOAuthAccessToken = (_code, _params, cb) => cb(null, 'access', 'refresh', { sub: 'oauth-attribution', email, email_verified: true });
+    passport._strategy('apple')._oauth2.getOAuthAccessToken = (_code, _params, cb) => cb(null, 'access', 'refresh', jwt.sign({ sub: 'oauth-attribution', email, email_verified: true }, 'any-key'));
     await cleanup();
   });
 
@@ -110,6 +112,11 @@ describe('OAuth signup attribution integration tests:', () => {
     expect(await stored()).toEqual(attribution);
     const event = capture.mock.calls.map(([e]) => e).find((e) => e.event === 'user_signed_up');
     expect(event.properties).toMatchObject({ referrer: attribution.referrer, landing_path: attribution.landingPath, utm_source: 'news' });
+  });
+
+  test.each([['no form field', null], ['a form field without a name', {}]])('apple, unknown account, %s: the account is created with the email of the ID token', async (_label, user) => {
+    await roundTrip('apple', json, undefined, user);
+    expect(await UserService.getBrut({ email })).toMatchObject({ email, provider: 'apple' });
   });
 
   test('a later sign-in with the same account does not change it', async () => {

@@ -1,6 +1,7 @@
 /**
  * Module dependencies.
  */
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import path from 'path';
 import mongoose from 'mongoose';
@@ -608,9 +609,9 @@ describe('Invitations signup join:', () => {
         _json: { sub: `sjoin-${profile.key}-${suffix}`, email: profile.email, email_verified: true },
       });
       const apple = passport._strategy('apple');
-      apple._oauth2.getOAuthAccessToken = (_code, _params, cb) => cb(null, 'access', 'refresh', {
+      apple._oauth2.getOAuthAccessToken = (_code, _params, cb) => cb(null, 'access', 'refresh', jwt.sign({
         sub: `sjoin-${profile.key}-${suffix}`, email: profile.email, email_verified: true,
-      });
+      }, 'any-key'));
     });
 
     afterAll(() => {
