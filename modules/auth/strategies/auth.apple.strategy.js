@@ -14,8 +14,8 @@ const callbackURL = `${config.api.protocol}://${config.api.host}${config.api.por
 /**
  * @desc Map Apple OAuth callback to user profile and delegate to checkOAuthUserProfile
  * @param {Object} req - Express request (passReqToCallback)
- * @param {string} accessToken - Apple access token
- * @param {string} refreshToken - Apple refresh token
+ * @param {string} accessToken - Apple access token (not kept)
+ * @param {string} refreshToken - Apple refresh token (not kept)
  * @param {Object} decodedIdToken - Decoded Apple ID token
  * @param {Object} profile - Apple profile (may be empty on repeat sign-ins)
  * @param {Function} cb - Passport callback (err, user, info) — `info.created` tells
@@ -23,11 +23,9 @@ const callbackURL = `${config.api.protocol}://${config.api.host}${config.api.por
  * @returns {Promise<void>}
  */
 const prepare = async (req, accessToken, refreshToken, decodedIdToken, profile, cb) => {
-  // Set the provider data and include tokens
+  // Only the profile is stored: nothing uses the tokens after the sign-in
   const providerData = decodedIdToken;
   providerData.appleProfile = req.appleProfile;
-  providerData.accessToken = accessToken || null;
-  providerData.refreshToken = refreshToken || null;
   providerData.profile = profile || null;
   providerData.sub = decodedIdToken.sub;
   // Create the user OAuth profile

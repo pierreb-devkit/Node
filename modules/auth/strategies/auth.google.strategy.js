@@ -14,18 +14,16 @@ const callbackURL = `${config.api.protocol}://${config.api.host}${config.api.por
 /**
  * @desc Map Google OAuth callback to user profile and delegate to checkOAuthUserProfile
  * @param {Object} req - Express request (passReqToCallback)
- * @param {string} accessToken - Google access token
- * @param {string} refreshToken - Google refresh token
+ * @param {string} accessToken - Google access token (not kept)
+ * @param {string} refreshToken - Google refresh token (not kept)
  * @param {Object} profile - Google profile object
  * @param {Function} cb - Passport callback (err, user, info) — `info.created` tells
  *   oauthCallback whether this resolution is a brand-new signup (see auth.controller.js)
  * @returns {Promise<void>}
  */
 const prepare = async (req, accessToken, refreshToken, profile, cb) => {
-  // Set the provider data and include tokens
+  // Only the profile is stored: nothing uses the tokens after the sign-in
   const providerData = profile._json;
-  providerData.accessToken = accessToken;
-  providerData.refreshToken = refreshToken;
   // Create the user OAuth profile
   const _profile = {
     firstName: profile.name.givenName,

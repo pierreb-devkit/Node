@@ -4,6 +4,20 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Google and Apple sign-in: only the profile is kept (2026-12-24, #4504)
+
+- A Google or Apple sign-in no longer stores `accessToken` and `refreshToken` in `providerData` or `additionalProvidersData`. The stack never used them. The rest of the profile does not change, and nobody has to sign in again.
+- **Migration `users-drop-provider-tokens`, run at the next start:** it removes these two keys from the Google and Apple profiles of existing accounts. Another provider's profile is not touched. **It cannot be undone.** It can run twice, and logs a count only.
+
+### Action for downstream
+
+- Before the update, search the project for `accessToken` and `refreshToken`, and check each hit that reads `providerData` or `additionalProvidersData`, destructuring included. Code that calls a provider's API needs its own store first.
+- A project with its own copy of the strategies, or an older `strategies/local/` folder, removes the two lines there too, else new accounts keep the tokens.
+- Sign in with Apple: Apple expects an app to revoke the sign-in when an account is deleted, and that call needs a token ([TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)). The stack never made it. Without a token, tell the person to remove the access in their Apple account settings.
+- With a rolling update, an old instance can still store tokens for a few minutes after the migration. The migration does not run a second time by itself: call its `up()` from a script once the old instance is stopped, if that matters to you.
+
+---
+
 ## Breaking: the only owner of an organization with members cannot delete their account (2026-12-24, #4502)
 
 - `DELETE /api/users` and `DELETE /api/admin/users/:userId` now answer **409** `ORGANIZATION_NEEDS_NEW_OWNER` when the person is the only owner of an organization that has another active member. Nothing is deleted. Before, the organization was removed under its members.

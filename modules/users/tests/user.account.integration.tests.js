@@ -235,10 +235,10 @@ describe('User integration tests:', () => {
       }
     });
 
-    // #3963: providerData holds OAuth access+refresh tokens (see
-    // auth/strategies/auth.{google,apple}.strategy.js). A local-signup user's providerData
+    // #3963: providerData never leaves the server; a provider added by a project may keep
+    // its tokens there. A local-signup user's providerData
     // is an empty object, which would trivially pass a naive "is it falsy" check —
-    // simulate a linked OAuth account (real tokens) to prove the leak is actually
+    // simulate a linked OAuth account with tokens to prove the leak is actually
     // closed, not just absent because this fixture never had anything to leak.
     test('should NOT include providerData (OAuth tokens) in /me response', async () => {
       try {
