@@ -2,6 +2,7 @@
  * Module dependencies.
  */
 import { jest, describe, test, expect, beforeEach } from '@jest/globals';
+import jwt from 'jsonwebtoken';
 
 /**
  * What a Google or Apple sign-in hands over to be stored: the profile, never a token.
@@ -60,15 +61,51 @@ describe('OAuth strategies: stored profile', () => {
     expect(cb).toHaveBeenCalledWith(null, { id: 'u1' }, { created: false });
   });
 
-  test('Apple keeps the decoded profile without the tokens', async () => {
-    await loadStrategy('passport-apple', '../strategies/auth.apple.strategy.js');
-    const cb = jest.fn();
+  describe('Apple', () => {
     const appleProfile = { name: { firstName: 'Ada', lastName: 'Lovelace' }, email: 'ada@example.com' };
-    await verify({ appleProfile }, 'access-value', 'refresh-value', { sub: 'a1', email_verified: 'true' }, undefined, cb);
+    const claims = { sub: 'a1', email: 'ada@example.com', email_verified: 'true' };
+    const encode = (payload) => jwt.sign(payload, 'any-key', { noTimestamp: true });
 
-    const [stored] = checkOAuthUserProfile.mock.calls[0];
-    expect(stored.providerData).toEqual({ sub: 'a1', email_verified: 'true', appleProfile, profile: null });
-    expect(JSON.stringify(stored)).not.toMatch(/access-value|refresh-value/);
-    expect(cb).toHaveBeenCalledWith(null, { id: 'u1' }, { created: false });
+    /**
+     * @desc Run the verify callback the way passport-apple does: the ID token still encoded.
+     * @param {Object} req - request, with the profile form field on a first sign-in
+     * @param {*} idToken - what the client hands over
+     * @returns {Promise<{cb: Function, stored: Object|undefined}>}
+     */
+    const signIn = async (req, idToken) => {
+      await loadStrategy('passport-apple', '../strategies/auth.apple.strategy.js');
+      const cb = jest.fn();
+      await verify(req, 'access-value', 'refresh-value', idToken, {}, cb);
+      return { cb, stored: checkOAuthUserProfile.mock.calls[0]?.[0] };
+    };
+
+    test('keeps the decoded profile without the tokens', async () => {
+      const { cb, stored } = await signIn({ appleProfile }, encode(claims));
+      expect(stored).toMatchObject({ firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', emailVerifiedByProvider: true });
+      expect(stored.providerData).toEqual({ ...claims, appleProfile, profile: {} });
+      expect(JSON.stringify(stored)).not.toMatch(/access-value|refresh-value/);
+      expect(cb).toHaveBeenCalledWith(null, { id: 'u1' }, { created: false });
+    });
+
+    test('a repeat sign-in, without the form field, keeps the email', async () => {
+      const { stored } = await signIn({}, encode(claims));
+      expect(stored).toMatchObject({ firstName: '', lastName: '', email: 'ada@example.com' });
+    });
+
+    test('the email comes from the ID token, never from the form field', async () => {
+      const { stored } = await signIn({ appleProfile: { ...appleProfile, email: 'other@example.com' } }, encode(claims));
+      expect(stored.email).toBe('ada@example.com');
+      const { stored: hidden } = await signIn({ appleProfile }, encode({ sub: 'a1' }));
+      expect(hidden).toMatchObject({ email: null, emailVerifiedByProvider: false });
+    });
+
+    test.each([['missing', undefined], ['not a token', 'nope'], ['without a subject', encode({ email: 'ada@example.com' })]])(
+      'an ID token %s ends in an error, not a crash',
+      async (_label, idToken) => {
+        const { cb, stored } = await signIn({ appleProfile }, idToken);
+        expect(stored).toBeUndefined();
+        expect(cb).toHaveBeenCalledWith(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+      },
+    );
   });
 });
