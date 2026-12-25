@@ -83,6 +83,14 @@ describe('User unit tests:', () => {
       expect(result.error).toBeDefined();
       done();
     });
+
+    test('should refuse more roles than the ones that exist', () => {
+      const all = config.whitelists.users.roles;
+      expect(schema.User.safeParse({ ...user, roles: all }).success).toBe(true);
+      expect(schema.UserUpdate.safeParse({ roles: all }).success).toBe(true);
+      expect(schema.User.safeParse({ ...user, roles: [...all, all[0]] }).success).toBe(false);
+      expect(schema.UserUpdate.safeParse({ roles: [...all, all[0]] }).success).toBe(false);
+    });
   });
 
   describe('UserUpdate currentPassword', () => {

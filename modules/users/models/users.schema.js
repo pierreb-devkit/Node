@@ -44,7 +44,7 @@ const User = z.object({
   position: z.string().max(50).trim().optional().default(''),
   email: z.string().email().optional(),
   avatar: z.string().trim().default(''),
-  roles: z.array(z.enum(config.whitelists.users.roles)).min(1).default(['user']),
+  roles: z.array(z.enum(config.whitelists.users.roles)).min(1).max(config.whitelists.users.roles.length).default(['user']),
   /* Provider */
   provider: z.string().optional(),
   providerData: z.record(z.string(), z.unknown()).optional(),
