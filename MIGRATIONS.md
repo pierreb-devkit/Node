@@ -554,6 +554,8 @@ What a downstream must do:
 1. Run `/update-stack` to pull the change.
 2. Remove any skip of `config.activationBoot.integration.tests.js` added for always-on project modules.
 3. A project module meant to be switchable: declare `activated: true` in its config so the boot test checks it switches off cleanly. A module that is always on (for example one other project modules depend on): remove its `activated` key, including an `activated: true` added on the advice of the older entry below, or it stays in the boot test and fails it.
+4. A project whose always-on modules need a stack optional module (for example `billing`) cannot run without it, so the boot test fails for that module. Skip that one case by test name in the project's own CI, for example `--testNamePattern='^(?!.*boots with billing activated:false)'`.
+   There is no setting for this on purpose (#4398): the skip only affects the test, so do not set `activated: false` on that module in the project.
 
 ---
 
