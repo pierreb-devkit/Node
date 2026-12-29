@@ -626,10 +626,10 @@ describe('auth.password.controller silent-catch error logging:', () => {
       jest.unstable_mockModule('../../../modules/users/services/users.service.js', () => ({
         default: {
           getBrut: jest.fn().mockResolvedValue({
-            id: 'u1', email: 'a@b.com', firstName: 'A', lastName: 'B',
+            id: 'u1', email: 'a@b.com', emailVerified: true, firstName: 'A', lastName: 'B',
             resetPasswordToken: 'tok', resetPasswordExpires: Date.now() + 3600000,
           }),
-          update: jest.fn().mockResolvedValue({ id: 'u1', email: 'a@b.com', firstName: 'A', lastName: 'B' }),
+          consumeResetPasswordToken: jest.fn().mockResolvedValue({ id: 'u1', email: 'a@b.com', firstName: 'A', lastName: 'B' }),
         },
       }));
 

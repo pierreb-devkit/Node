@@ -96,21 +96,11 @@ const reset = async (req, res) => {
     user = await UserService.getBrut({ resetPasswordToken: token });
     if (!user || !user.email) return responses.error(res, 400, 'Bad Request', 'Password reset token is invalid or has expired.')();
     const checkedPassword = AuthService.checkPassword(newPassword);
-    const wasVerified = user.emailVerified;
-    const edit = {
-      password: await AuthService.hashPassword(checkedPassword),
-      passwordChangedAt: new Date(),
-      resetPasswordToken: null,
-      resetPasswordExpires: null,
-      emailVerified: true,
-      emailVerificationToken: null,
-      emailVerificationExpires: null,
-    };
-    user = await UserService.update(user, edit, 'recover');
-    if (!wasVerified) {
-      const organization = await SignupService.provisionVerifiedUser(user);
-      if (organization) user.currentOrganization = organization._id || organization.id;
-    }
+    const { emailVerified: wasVerified } = user;
+    user = await UserService.consumeResetPasswordToken(user, token, await AuthService.hashPassword(checkedPassword));
+    if (!user) return responses.error(res, 400, 'Bad Request', 'Password reset token is invalid or has expired.')();
+    // Read again: the workspace set-up may have given the user a current organization.
+    if (!wasVerified && await SignupService.provisionVerifiedUser(user)) user = await UserService.get({ id: user.id });
     // send confirmation mail (fire-and-forget)
     mails.sendMail({
       template: 'reset-password-confirm-email',

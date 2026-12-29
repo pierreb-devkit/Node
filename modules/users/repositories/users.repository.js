@@ -136,6 +136,45 @@ const consumeEmailVerificationToken = (token, userId) => {
 };
 
 /**
+ * @desc Save a new password with a reset token, in one update that also uses the token up:
+ *       of requests that arrive together, one matches. The filter holds the address and the
+ *       verified state the caller read, so a change made meanwhile is never undone.
+ *       The token was mailed to the address, so the address becomes verified. When it was
+ *       not verified yet, the linked sign-ins (Google, Apple) are dropped: they were added
+ *       before anyone proved this address.
+ * @param {Object} user - The user read with the token.
+ * @param {String} token - The raw resetPasswordToken from the mailed link.
+ * @param {String} password - The hashed new password.
+ * @returns {Promise<Object|null>} the updated user document, or null when the token is used,
+ *   expired, or the account changed since it was read.
+ */
+const consumeResetPasswordToken = (user, token, password) => {
+  if (!token) return Promise.resolve(null);
+  return User.findOneAndUpdate(
+    {
+      _id: user._id,
+      email: user.email,
+      emailVerified: user.emailVerified ? true : { $ne: true },
+      resetPasswordToken: token,
+      resetPasswordExpires: { $gt: Date.now() },
+    },
+    {
+      $set: {
+        password,
+        passwordChangedAt: new Date(),
+        resetPasswordToken: null,
+        resetPasswordExpires: null,
+        emailVerified: true,
+        emailVerificationToken: null,
+        emailVerificationExpires: null,
+      },
+      ...(user.emailVerified ? {} : { $unset: { additionalProvidersData: 1 } }),
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).exec();
+};
+
+/**
  * @desc Count a sign-in attempt and, when it reaches `maxAttempts`, lock the account,
  *       in one atomic update. Only an account that is not locked matches. After an
  *       expired lock the count starts again at 1.
@@ -350,6 +389,7 @@ export default {
   search,
   update,
   consumeEmailVerificationToken,
+  consumeResetPasswordToken,
   countSigninAttempt,
   issueMailToken,
   setMailTokenExpiry,

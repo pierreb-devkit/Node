@@ -7,7 +7,7 @@ Breaking changes and upgrade notes for downstream projects.
 ## Breaking: the email verification link needs the account's session (2026-12-29, #4526)
 
 - `POST /api/auth/verify-email/:token` answers **401** without a session, and **400** when the token belongs to another account. Before, the token alone was enough.
-- `POST /api/auth/reset` now also marks the address as verified, and sets up the workspace (or the invited organization) when it was not verified yet. Its `user` carries the new `currentOrganization`.
+- `POST /api/auth/reset` now also marks the address as verified, and sets up the workspace (or the invited organization) when it was not verified yet: the reply's `user` then carries the `currentOrganization`. In that case the linked Google and Apple sign-ins are removed; the owner links them again by signing in with them. A reset link works once, also for requests sent together.
 - The 400 `description` is now `This link is invalid, has expired, or belongs to another account.`
 - `UserService.consumeEmailVerificationToken(token, userId)` takes the user id. No new field, no config, no data migration.
 

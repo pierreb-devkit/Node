@@ -216,6 +216,19 @@ const update = async (user, body, option) => {
 const consumeEmailVerificationToken = (token, userId) => UserRepository.consumeEmailVerificationToken(token, userId);
 
 /**
+ * @desc Save a new password with a reset token, used up in the same update
+ *   (see the repository function).
+ * @param {Object} user - The full user document read with the token.
+ * @param {String} token - The raw resetPasswordToken from the mailed link.
+ * @param {String} password - The hashed new password.
+ * @returns {Promise<Object|null>} the updated user (sanitized), or null when the token no longer works.
+ */
+const consumeResetPasswordToken = async (user, token, password) => {
+  const result = await UserRepository.consumeResetPasswordToken(user, token, password);
+  return result && removeSensitive(result);
+};
+
+/**
  * @desc Atomically count a sign-in attempt and lock the account when it reaches the
  *       limit (see UserRepository.countSigninAttempt).
  * @param {String} id - The user ID
@@ -635,6 +648,7 @@ export default {
   isEmailChange,
   update,
   consumeEmailVerificationToken,
+  consumeResetPasswordToken,
   countSigninAttempt,
   issueMailToken,
   releaseMailToken,
