@@ -79,6 +79,19 @@ describe('Accept an organization invitation, address verification:', () => {
     expect(await status()).toBe('active');
   });
 
+  test.each([
+    ['never verified → its pending invitations are withdrawn', false, 0],
+    ['verified → its pending invitations are kept', true, 1],
+  ])('address changed, the old one was %s', async (_label, emailVerified, left) => {
+    await setup(emailVerified, true);
+    await agent.put('/api/users').send({ email: `new-${invitee.email}`, currentPassword: 'W@os.jsI$Aw3$0m3' }).expect(200);
+    expect(await MembershipRepository.count({ userId: invitee.id, status: 'pending' })).toBe(left);
+    // Accepting asks for the new address to be verified in both cases.
+    await accept().expect(left ? 403 : 404);
+    await UserService.updateById(invitee.id, { emailVerified: true });
+    await accept().expect(left ? 200 : 404);
+  });
+
   test('no mailer → accepted, nothing can be verified there', async () => {
     await setup(false, false);
     await accept().expect(200);

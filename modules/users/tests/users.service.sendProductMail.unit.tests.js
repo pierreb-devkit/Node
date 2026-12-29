@@ -92,6 +92,7 @@ jest.unstable_mockModule('../../organizations/repositories/organizations.members
 jest.unstable_mockModule('../../organizations/lib/organizations.constants.js', () => ({
   MEMBERSHIP_ROLES: { OWNER: 'owner', MEMBER: 'member' },
   MEMBERSHIP_STATUSES: { ACTIVE: 'active', PENDING: 'pending' },
+  PENDING_SOURCES: { OWNER_ADD: 'owner_add' },
 }));
 
 const { default: UserService, walkSendProductMail } = await import('../services/users.service.js');

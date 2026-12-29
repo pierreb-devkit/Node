@@ -509,7 +509,8 @@ const acceptMembership = async (membershipId, acceptingUserId) => {
     && membership.source === PENDING_SOURCES.OWNER_ADD;
   if (!isOwnerAddPending || membershipUserId !== String(acceptingUserId)) return null;
 
-  // The invitation was made to an address: the account must have proved it owns it.
+  // The invitation was made to an address: an account that never verified its own cannot
+  // accept (`UserService.update` withdraws the invitations of an unverified address that changes).
   const userDoc = await UserService.getBrut({ id: String(acceptingUserId) });
   assertEmailVerified(userDoc);
 
