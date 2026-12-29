@@ -104,7 +104,7 @@ const update = (user) => {
 };
 
 /**
- * @desc Atomically verify an email address: only a document whose
+ * @desc Atomically verify an email address: only the given user's document, whose
  *       emailVerificationToken matches, emailVerificationExpires is still in the
  *       future, AND email is a non-empty string is updated, in the SAME
  *       findOneAndUpdate that reads it — closing the read-then-write race where two
@@ -113,13 +113,15 @@ const update = (user) => {
  *       token was already consumed, or a doc with no email (mirrors the previous
  *       controller-level `!user.email` guard), matches no document and returns null.
  * @param {String} token - The raw emailVerificationToken from the verification link.
+ * @param {String} userId - The signed-in user, the only one the token can verify.
  * @returns {Promise<Object|null>} the updated user document, or null when the token is
- *   missing, unknown, expired, already consumed, or the account has no email.
+ *   missing, unknown, expired, already consumed, of another account, or the account has no email.
  */
-const consumeEmailVerificationToken = (token) => {
-  if (!token) return Promise.resolve(null);
+const consumeEmailVerificationToken = (token, userId) => {
+  if (!token || !mongoose.Types.ObjectId.isValid(userId)) return Promise.resolve(null);
   return User.findOneAndUpdate(
     {
+      _id: userId,
       emailVerificationToken: token,
       emailVerificationExpires: { $gt: Date.now() },
       email: { $exists: true, $nin: [null, ''] },

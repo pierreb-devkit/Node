@@ -21,7 +21,7 @@ describe('verifyEmail — org provisioning after email verification (non-fatal):
     emailVerified: false,
   };
 
-  const makeReq = (token = 'tok_abc') => ({ params: { token } });
+  const makeReq = (token = 'tok_abc') => ({ params: { token }, user: { id: fakeUser.id } });
   const makeRes = () => {
     const json = jest.fn();
     const status = jest.fn(() => ({ json }));
@@ -152,6 +152,7 @@ describe('verifyEmail — org provisioning after email verification (non-fatal):
 
     const [calledUser] = mockOrganizationsService.handleSignupOrganization.mock.calls[0];
     expect(calledUser.emailVerified).toBe(true);
+    expect(mockUserService.consumeEmailVerificationToken).toHaveBeenCalledWith('tok_abc', fakeUser.id);
   });
 
   test('org provisioning failure is non-fatal — verifyEmail still sends the success envelope', async () => {

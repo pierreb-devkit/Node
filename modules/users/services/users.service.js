@@ -208,11 +208,12 @@ const update = async (user, body, option) => {
  *       instead of a separate read-then-write that lets two concurrent requests for
  *       the same token both pass the read check.
  * @param {String} token - The raw emailVerificationToken from the verification link.
+ * @param {String} userId - The signed-in user, the only one the token can verify.
  * @returns {Promise<Object|null>} full ("brut", unsanitized — same convention as
  *   getBrut) user document, or null when the token could not be atomically consumed
- *   (unknown, expired, or already used).
+ *   (unknown, expired, already used, or of another account).
  */
-const consumeEmailVerificationToken = (token) => UserRepository.consumeEmailVerificationToken(token);
+const consumeEmailVerificationToken = (token, userId) => UserRepository.consumeEmailVerificationToken(token, userId);
 
 /**
  * @desc Atomically count a sign-in attempt and lock the account when it reaches the

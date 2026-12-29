@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 import AuthService from '../services/auth.service.js';
+import SignupService from '../services/auth.signup.service.js';
 import UserService from '../../users/services/users.service.js';
 import mails from '../../../lib/helpers/mailer/index.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
@@ -79,7 +80,8 @@ const validateResetToken = async (req, res) => {
 };
 
 /**
- * @desc Endpoint to reset password from url with token. With `config.sign.in` off the
+ * @desc Endpoint to reset password from url with token. The token was mailed to the
+ *   account's address, so using it also verifies that address. With `config.sign.in` off the
  *   password changes but no session opens: the reply has no cookie and no user.
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
@@ -94,13 +96,21 @@ const reset = async (req, res) => {
     user = await UserService.getBrut({ resetPasswordToken: token });
     if (!user || !user.email) return responses.error(res, 400, 'Bad Request', 'Password reset token is invalid or has expired.')();
     const checkedPassword = AuthService.checkPassword(newPassword);
+    const wasVerified = user.emailVerified;
     const edit = {
       password: await AuthService.hashPassword(checkedPassword),
       passwordChangedAt: new Date(),
       resetPasswordToken: null,
       resetPasswordExpires: null,
+      emailVerified: true,
+      emailVerificationToken: null,
+      emailVerificationExpires: null,
     };
     user = await UserService.update(user, edit, 'recover');
+    if (!wasVerified) {
+      const organization = await SignupService.provisionVerifiedUser(user);
+      if (organization) user.currentOrganization = organization._id || organization.id;
+    }
     // send confirmation mail (fire-and-forget)
     mails.sendMail({
       template: 'reset-password-confirm-email',
