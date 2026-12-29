@@ -4,6 +4,17 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Organization invitations: the address must be verified to accept (2026-12-29, #4528)
+
+- `PUT /api/membership-requests/:membershipId/accept` answers 403 while the account's email address is not verified, as a join request does. The invitation stays pending and can be accepted once the address is verified. An app without a mailer does not change.
+- Declining an invitation, and joining from an invitation link at sign-up, do not change.
+
+### Action for downstream
+
+- None for the stack web app: it shows the message. A project with its own accept page tells the person to verify the address first.
+
+---
+
 ## Google and Apple sign-in: only the profile is kept (2026-12-24, #4504)
 
 - A Google or Apple sign-in no longer stores `accessToken` and `refreshToken` in `providerData` or `additionalProvidersData`. The stack never used them. The rest of the profile does not change, and nobody has to sign in again.
