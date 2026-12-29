@@ -95,10 +95,8 @@ describe('organizations.membership.service silent-catch error logging:', () => {
       status: 'pending',
     };
     mockMembershipUpdate.mockResolvedValueOnce({ ...membership, status: 'active' });
-    // First call: check currentOrganization (already set, skip updateById)
-    mockUserGetBrut.mockResolvedValueOnce({ _id: 'u1', email: 'user@x.com', firstName: 'A', lastName: 'B', currentOrganization: 'org1' });
-    // Second call: get user for email notification
-    mockUserGetBrut.mockResolvedValueOnce({ _id: 'u1', email: 'user@x.com', firstName: 'A', lastName: 'B' });
+    // currentOrganization already set: no updateById
+    mockUserGetBrut.mockResolvedValueOnce({ _id: 'u1', email: 'user@x.com', emailVerified: true, firstName: 'A', lastName: 'B', currentOrganization: 'org1' });
     mockOrgGet.mockResolvedValueOnce(org);
     mockSendMail.mockRejectedValueOnce(emailError);
 
