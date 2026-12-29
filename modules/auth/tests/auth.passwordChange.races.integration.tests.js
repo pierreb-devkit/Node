@@ -111,10 +111,31 @@ describe('Requests that overlap a password change:', () => {
     expect(await UploadsService.get(avatar)).toBeTruthy();
   });
 
-  test('the session length can be given as text, as environment variables are', async () => {
+  test('a replaced avatar is saved even when the old file cannot be deleted', async () => {
+    const send = () => agent.post('/api/users/avatar').attach('avatar', './modules/users/tests/img/default.jpeg');
+    await send().expect(200);
+    const { avatar } = await User.findById(user.id).lean();
+    jest.spyOn(UploadsService, 'remove').mockRejectedValue(new Error('down'));
+    await send().expect(200);
+    expect((await User.findById(user.id).lean()).avatar).not.toBe(avatar);
+    await agent.delete('/api/users/avatar').expect(200);
+    expect((await User.findById(user.id).lean()).avatar).toBe('');
+  });
+
+  test('a save of an account read before its first password is refused', async () => {
+    await User.updateOne({ _id: user.id }, { $unset: { password: 1 } });
+    const stale = await UserService.getBrut({ id: user.id });
+    await UserService.update(await UserService.getBrut({ id: user.id }), { firstName: 'Free' });
+    await changePassword();
+    await expect(UserService.update(stale, { firstName: 'Late' })).rejects.toMatchObject({ status: 409 });
+    expect((await User.findById(user.id).lean()).firstName).toBe('Free');
+  });
+
+  test.each(['604800', '7d'])('a session is renewed when its length is the text %s', async (text) => {
     const { expiresIn } = config.jwt;
-    config.jwt.expiresIn = String(expiresIn);
+    config.jwt.expiresIn = text;
     try {
+      await agent.get('/api/auth/token').expect(200);
       await agent.get('/api/auth/token').expect(200);
     } finally {
       config.jwt.expiresIn = expiresIn;

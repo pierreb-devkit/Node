@@ -191,7 +191,7 @@ const update = async (user, body, option) => {
   const plain = typeof user.toObject === 'function' ? user.toObject() : user;
   const result = await UserRepository.update(
     _.pick(plain, ['_id', ...Object.keys(edit || {})]),
-    previousPassword ? { password: previousPassword } : {},
+    { password: previousPassword || { $in: [null, ''] } },
   );
   if (!result) throw new AppError('The account changed in the meantime. Please try again.', { status: 409, code: 'CONFLICT' });
 

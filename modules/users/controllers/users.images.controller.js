@@ -4,23 +4,29 @@
 import AppError from '../../../lib/helpers/AppError.js';
 import errors from '../../../lib/helpers/errors.js';
 import responses from '../../../lib/helpers/responses.js';
+import logger from '../../../lib/services/logger.js';
 import UploadsService from '../../uploads/services/uploads.service.js';
 import UserService from '../services/users.service.js';
 
 /**
  * @desc Delete the user's current avatar file, but only when that stored
  *   upload belongs to the user (`metadata.user`). A file owned by anyone else
- *   is left untouched; the user's `avatar` field is still reset by the caller.
+ *   is left untouched. Called once the user no longer points to the file, so it never
+ *   rejects: a failure is logged with the file name, and the saved change stands.
  * @param {Object} user - the authenticated user's `_id` and the `avatar` to delete
  * @returns {Promise<void>}
  */
 const removeOwnAvatarFile = async (user) => {
   if (!user?.avatar) return;
-  const upload = await UploadsService.get(user.avatar);
-  if (!upload) return;
-  if (!upload.metadata?.user) return;
-  if (String(upload.metadata.user) !== String(user._id)) return;
-  await UploadsService.remove(upload);
+  try {
+    const upload = await UploadsService.get(user.avatar);
+    if (!upload) return;
+    if (!upload.metadata?.user) return;
+    if (String(upload.metadata.user) !== String(user._id)) return;
+    await UploadsService.remove(upload);
+  } catch (err) {
+    logger.warn('users.removeOwnAvatarFile failed', { filename: user.avatar, message: err?.message, stack: err?.stack });
+  }
 };
 
 /**
