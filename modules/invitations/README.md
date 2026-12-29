@@ -86,7 +86,7 @@ current organization = the org. An existing account is added with the organizati
     signup; the join happens at `verifyEmail`. Anyone may hold a copied link, so skipping the check
     would give its holder a verified account on someone else's address.
     The join also needs the invited address: an account that changed its address first gets its own
-    workspace, and the organization can invite the new address.
+    workspace, and the organization can add that account as a member.
     Known limit: the check proves the address, not who chose the password. If a copied link reaches
     the wrong person, they can sign up on the invited address, and the invited person's click on the
     verification email activates that account. Resetting the password, or removing the member, ends it.
