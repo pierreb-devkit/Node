@@ -109,6 +109,14 @@ describe('Password reset verifies the address:', () => {
     expect(String(currentOrganization?._id ?? currentOrganization)).toBe(String(orgIds[1]));
   });
 
+  test('still answers with a session when the user cannot be read again', async () => {
+    const token = await withToken();
+    jest.spyOn(UserService, 'get').mockRejectedValueOnce(new Error('db down'));
+    const res = await reset(token).expect(200);
+    expect(res.headers['set-cookie'][0]).toMatch(/^TOKEN=/);
+    expect(res.body.user.emailVerified).toBe(true);
+  });
+
   test('refuses the token when the address changed since it was read', async () => {
     const token = await withToken();
     const stale = await UserService.getBrut({ resetPasswordToken: token });
