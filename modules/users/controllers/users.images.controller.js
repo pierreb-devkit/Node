@@ -11,7 +11,7 @@ import UserService from '../services/users.service.js';
  * @desc Delete the user's current avatar file, but only when that stored
  *   upload belongs to the user (`metadata.user`). A file owned by anyone else
  *   is left untouched; the user's `avatar` field is still reset by the caller.
- * @param {Object} user - the authenticated user (`req.user`)
+ * @param {Object} user - the authenticated user's `_id` and the `avatar` to delete
  * @returns {Promise<void>}
  */
 const removeOwnAvatarFile = async (user) => {
@@ -39,10 +39,11 @@ const updateAvatar = async (req, res) => {
     // (e.g. `LIMIT_FILE_SIZE`) and `field` on top of `message`; only `message`
     // is a deliberate, human-readable reason worth publishing.
     if (req.multerErr) throw new AppError(req.multerErr.message, { status: 422, code: 'SERVICE_ERROR', details: { message: req.multerErr.message } });
-    // delete old image (only if it belongs to this user)
-    await removeOwnAvatarFile(req.user);
+    const previous = { _id: req.user._id, avatar: req.user.avatar };
     // update user
     const user = await UserService.update(req.user, { avatar: req.file.filename });
+    // delete old image once the user no longer points to it (only if it belongs to this user)
+    await removeOwnAvatarFile(previous);
     // reload playload
     req.login(user, { session: false }, (errLogin) => {
       if (errLogin) return responses.error(res, 400, 'Bad Request', errors.getMessage(errLogin))(errLogin);
@@ -63,9 +64,10 @@ const updateAvatar = async (req, res) => {
  */
 const removeAvatar = async (req, res) => {
   try {
-    await removeOwnAvatarFile(req.user);
+    const previous = { _id: req.user._id, avatar: req.user.avatar };
     // update user
     const user = await UserService.update(req.user, { avatar: '' });
+    await removeOwnAvatarFile(previous);
     // reload playload
     req.login(user, { session: false }, (errLogin) => {
       if (errLogin) return responses.error(res, 400, 'Bad Request', errors.getMessage(errLogin))(errLogin);

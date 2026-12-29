@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import { jest, beforeAll, beforeEach, afterEach, describe, test, expect } from '@jest/globals';
 
 import { bootstrap } from '../../../lib/app.js';
+import config from '../../../config/index.js';
 
 /**
  * A request that started before a password change must not outlive it: neither its renewed
@@ -16,6 +17,7 @@ describe('Requests that overlap a password change:', () => {
   const password = 'W@os.jsI$Aw3$0m3';
   let app;
   let UserService;
+  let UploadsService;
   let OrganizationCrudService;
   let AuthService;
   let User;
@@ -25,6 +27,7 @@ describe('Requests that overlap a password change:', () => {
   beforeAll(async () => {
     ({ app } = await bootstrap());
     UserService = (await import(path.resolve('./modules/users/services/users.service.js'))).default;
+    UploadsService = (await import(path.resolve('./modules/uploads/services/uploads.service.js'))).default;
     AuthService = (await import(path.resolve('./modules/auth/services/auth.service.js'))).default;
     OrganizationCrudService = (await import(path.resolve('./modules/organizations/services/organizations.crud.service.js'))).default;
     User = mongoose.model('User');
@@ -93,6 +96,29 @@ describe('Requests that overlap a password change:', () => {
     expect(after.email).toBe(user.email);
     expect(after.firstName).toBe('Race');
     expect(outcome).toMatchObject({ status: 409 });
+  });
+
+  test('an avatar change that is refused keeps the current file', async () => {
+    await agent.post('/api/users/avatar').attach('avatar', './modules/users/tests/img/default.jpeg').expect(200);
+    const { avatar } = await User.findById(user.id).lean();
+    const original = UserService.update;
+    jest.spyOn(UserService, 'update').mockImplementationOnce(async (...args) => {
+      await changePassword();
+      return original(...args);
+    });
+    await agent.delete('/api/users/avatar').expect(409);
+    expect((await User.findById(user.id).lean()).avatar).toBe(avatar);
+    expect(await UploadsService.get(avatar)).toBeTruthy();
+  });
+
+  test('the session length can be given as text, as environment variables are', async () => {
+    const { expiresIn } = config.jwt;
+    config.jwt.expiresIn = String(expiresIn);
+    try {
+      await agent.get('/api/auth/token').expect(200);
+    } finally {
+      config.jwt.expiresIn = expiresIn;
+    }
   });
 
   test('a save writes only its own fields', async () => {
