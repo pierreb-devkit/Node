@@ -20,7 +20,8 @@ async function verifyCallback(jwtPayload, done) {
     const user = await UserService.getBrut({ id: jwtPayload.userId });
     if (!user || !AuthService.isSessionCurrent(user, jwtPayload)) return done(null, false);
 
-    return done(null, user);
+    // Read back as `req.authInfo` by the routes that renew the session.
+    return done(null, user, { iat: jwtPayload.iat });
   } catch (err) {
     return done(err, false);
   }

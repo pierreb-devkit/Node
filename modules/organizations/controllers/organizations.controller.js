@@ -1,7 +1,6 @@
 /**
  * Module dependencies
  */
-import jwt from 'jsonwebtoken';
 import errors from '../../../lib/helpers/errors.js';
 import responses from '../../../lib/helpers/responses.js';
 import logger from '../../../lib/services/logger.js';
@@ -14,6 +13,7 @@ import OrganizationsService from '../services/organizations.crud.service.js';
 import MembershipService from '../services/organizations.membership.service.js';
 import AnalyticsService from '../../../lib/services/analytics.js';
 import UserService from '../../users/services/users.service.js';
+import renewSessionToken from '../../../lib/helpers/renewSessionToken.js';
 import tokenCookieOptions from '../../../lib/helpers/tokenCookieOptions.js';
 
 /**
@@ -268,9 +268,7 @@ const switchOrganization = async (req, res) => {
     const { user: updatedUser, membership } = await OrganizationsService.switchOrganization(req.user, organization._id || organization.id);
 
     // Issue a new JWT cookie
-    const token = jwt.sign({ userId: updatedUser.id }, config.jwt.secret, {
-      expiresIn: config.jwt.expiresIn,
-    });
+    const token = renewSessionToken(req, updatedUser.id);
 
     // Build abilities for the new org context — uses the raw doc (needs
     // user.roles/_id only), sanitization happens below, at the response boundary.

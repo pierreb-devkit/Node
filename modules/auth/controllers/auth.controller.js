@@ -26,6 +26,7 @@ import MembershipService from '../../organizations/services/organizations.member
 import AnalyticsService from '../../../lib/services/analytics.js';
 import logger from '../../../lib/services/logger.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
+import renewSessionToken from '../../../lib/helpers/renewSessionToken.js';
 import tokenCookieOptions from '../../../lib/helpers/tokenCookieOptions.js';
 
 /**
@@ -252,9 +253,7 @@ const token = async (req, res) => {
     );
   }
 
-  const token = jwt.sign({ userId: user.id }, config.jwt.secret, {
-    expiresIn: config.jwt.expiresIn,
-  });
+  const token = renewSessionToken(req, user.id);
   const ability = await policy.defineAbilityFor(req.user, membership);
   const abilities = serializeAbilities(ability);
 

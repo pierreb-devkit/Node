@@ -147,17 +147,21 @@ const releaseMailToken = async (id, kind, token) => {
 };
 
 /**
- * @desc Function to ask repository to update a user
+ * @desc Function to ask repository to update a user. Only the fields of `body` that the
+ *   option allows are written, never the rest of `user`, which may be older than the db.
  * @param {Object} user - original user document
  * @param {Object} body - fields to update
  * @param {string} [option] - update mode: 'admin', 'recover', or undefined for user self-update
  * @returns {Promise<Object>} updated user (sanitized)
+ * @throws {AppError} 409 when the password changed since `user` was read
  */
 const update = async (user, body, option) => {
-  const previousEmail = user.email;
-  if (!option) user = _.assignIn(user, removeSensitive(body, config.whitelists.users.update));
-  else if (option === 'admin') user = _.assignIn(user, removeSensitive(body, config.whitelists.users.updateAdmin));
-  else if (option === 'recover') user = _.assignIn(user, removeSensitive(body, config.whitelists.users.recover));
+  const { email: previousEmail, password: previousPassword } = user;
+  let edit = {};
+  if (!option) edit = removeSensitive(body, config.whitelists.users.update);
+  else if (option === 'admin') edit = removeSensitive(body, config.whitelists.users.updateAdmin);
+  else if (option === 'recover') edit = removeSensitive(body, config.whitelists.users.recover);
+  user = _.assignIn(user, edit);
 
   // #3825 — an email change through the self ('update') or admin ('updateAdmin')
   // whitelists must invalidate the verified state: a stale emailVerified:true on a
@@ -171,15 +175,25 @@ const update = async (user, body, option) => {
   let verificationToken = null;
   if (option !== 'recover' && mailer.isConfigured() && isEmailChange(previousEmail, user.email)) {
     verificationToken = crypto.randomBytes(20).toString('hex');
-    user.emailVerified = false;
-    user.emailVerificationToken = verificationToken;
-    user.emailVerificationExpires = Date.now() + MAIL_TOKEN_LIFETIMES.emailVerification;
-    // A reset link belongs to the address it was sent to; the new one can ask for its own at once.
-    user.resetPasswordToken = null;
-    user.resetPasswordExpires = null;
+    const verification = {
+      emailVerified: false,
+      emailVerificationToken: verificationToken,
+      emailVerificationExpires: Date.now() + MAIL_TOKEN_LIFETIMES.emailVerification,
+      // A reset link belongs to the address it was sent to; the new one can ask for its own at once.
+      resetPasswordToken: null,
+      resetPasswordExpires: null,
+    };
+    edit = { ...edit, ...verification };
+    user = _.assignIn(user, verification);
   }
 
-  const result = await UserRepository.update(user);
+  // Values are read back from the document, which casts them (lowercase email).
+  const plain = typeof user.toObject === 'function' ? user.toObject() : user;
+  const result = await UserRepository.update(
+    _.pick(plain, ['_id', ...Object.keys(edit || {})]),
+    previousPassword ? { password: previousPassword } : {},
+  );
+  if (!result) throw new AppError('The account changed in the meantime. Please try again.', { status: 409, code: 'CONFLICT' });
 
   // Fire-and-forget the re-verification mail to the NEW address (same template and
   // params shape as the signup verification mail). Never blocks or fails the update;

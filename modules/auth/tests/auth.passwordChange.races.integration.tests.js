@@ -1,0 +1,104 @@
+/**
+ * Module dependencies.
+ */
+import path from 'path';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import { jest, beforeAll, beforeEach, afterEach, describe, test, expect } from '@jest/globals';
+
+import { bootstrap } from '../../../lib/app.js';
+
+/**
+ * A request that started before a password change must not outlive it: neither its renewed
+ * session nor its save. Runs on the real app and the test database.
+ */
+describe('Requests that overlap a password change:', () => {
+  const password = 'W@os.jsI$Aw3$0m3';
+  let app;
+  let UserService;
+  let OrganizationCrudService;
+  let AuthService;
+  let User;
+  let agent;
+  let user;
+
+  beforeAll(async () => {
+    ({ app } = await bootstrap());
+    UserService = (await import(path.resolve('./modules/users/services/users.service.js'))).default;
+    AuthService = (await import(path.resolve('./modules/auth/services/auth.service.js'))).default;
+    OrganizationCrudService = (await import(path.resolve('./modules/organizations/services/organizations.crud.service.js'))).default;
+    User = mongoose.model('User');
+  });
+
+  beforeEach(async () => {
+    agent = request.agent(app);
+    const res = await agent.post('/api/auth/signup').send({
+      firstName: 'Race', lastName: 'Test', email: `pwd-race-${new mongoose.Types.ObjectId()}@example.com`, password, provider: 'local',
+    }).expect(200);
+    ({ user } = res.body);
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await UserService.remove(user);
+  });
+
+  /**
+   * @desc Change the password as a reset does, in the next second: session dates are whole seconds.
+   * @returns {Promise<void>}
+   */
+  const changePassword = async () => {
+    await new Promise((resolve) => { setTimeout(resolve, 1100); });
+    await User.updateOne({ _id: user.id }, { password: await AuthService.hashPassword('NewP@ss!Word123'), passwordChangedAt: new Date() });
+  };
+
+  test('a session renewed during the change is refused after it', async () => {
+    const original = OrganizationCrudService.autoSetCurrentOrganization;
+    jest.spyOn(OrganizationCrudService, 'autoSetCurrentOrganization').mockImplementationOnce(async (...args) => {
+      await changePassword();
+      return original(...args);
+    });
+    await agent.get('/api/auth/token').expect(200);
+    await agent.get('/api/auth/token').expect(401);
+  });
+
+  test('a session renewed by an organization switch during the change is refused after it', async () => {
+    const { currentOrganization } = await User.findById(user.id).lean();
+    const original = OrganizationCrudService.switchOrganization;
+    jest.spyOn(OrganizationCrudService, 'switchOrganization').mockImplementationOnce(async (...args) => {
+      await changePassword();
+      return original(...args);
+    });
+    await agent.post(`/api/organizations/${currentOrganization}/switch`).expect(200);
+    await agent.get('/api/auth/token').expect(401);
+  });
+
+  test('a renewed session keeps working, with a later end', async () => {
+    const first = await agent.get('/api/auth/token').expect(200);
+    await new Promise((resolve) => { setTimeout(resolve, 1100); });
+    const second = await agent.get('/api/auth/token').expect(200);
+    expect(second.body.tokenExpiresIn).toBeGreaterThan(first.body.tokenExpiresIn);
+    const [, payload] = second.headers['set-cookie'][0].match(/^TOKEN=[^.]+\.([^.]+)\./);
+    const { exp } = JSON.parse(Buffer.from(payload, 'base64url'));
+    expect(Math.abs(exp * 1000 - second.body.tokenExpiresIn)).toBeLessThan(2000);
+    await agent.get('/api/auth/token').expect(200);
+  });
+
+  test('a save of a user read before the change is refused and restores nothing', async () => {
+    const stale = await UserService.getBrut({ id: user.id });
+    await changePassword();
+    const outcome = await UserService.update(stale, { firstName: 'Late', email: `late-${user.email}` }).catch((err) => err);
+    const after = await User.findById(user.id).lean();
+    expect(await AuthService.comparePassword('NewP@ss!Word123', after.password)).toBe(true);
+    expect(after.email).toBe(user.email);
+    expect(after.firstName).toBe('Race');
+    expect(outcome).toMatchObject({ status: 409 });
+  });
+
+  test('a save writes only its own fields', async () => {
+    const stale = await UserService.getBrut({ id: user.id });
+    await User.updateOne({ _id: user.id }, { roles: ['user', 'admin'], lastName: 'Kept' });
+    const saved = await UserService.update(stale, { firstName: 'Only' });
+    expect(saved).toMatchObject({ firstName: 'Only', lastName: 'Kept', roles: ['user', 'admin'] });
+  });
+});
