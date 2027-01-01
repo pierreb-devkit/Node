@@ -1,3 +1,50 @@
+# [2.2.0](https://github.com/pierreb-devkit/Node/compare/v2.1.0...v2.2.0) (2027-01-01)
+
+### Bug Fixes
+
+* **auth:** check the attribution cookie size as written, and the full referrer ([5ede03c](https://github.com/pierreb-devkit/Node/commit/5ede03c5b1ad9c00cdbda5753baec6fc5ebc752d))
+* **auth:** decode the Apple ID token before using it ([#4512](https://github.com/pierreb-devkit/Node/issues/4512)) ([1c03584](https://github.com/pierreb-devkit/Node/commit/1c035849db88b5307439b64c850c68d0e9fad1da)), closes [#4511](https://github.com/pierreb-devkit/Node/issues/4511)
+* **auth:** failed sign-in throws code UNAUTHORIZED instead of SERVICE_ERROR ([#4383](https://github.com/pierreb-devkit/Node/issues/4383)) ([66aa995](https://github.com/pierreb-devkit/Node/commit/66aa9956650ef1e6b7f3fdd51caa9eb0bde5a051)), closes [#4382](https://github.com/pierreb-devkit/Node/issues/4382)
+* **auth:** keep only the profile of a Google or Apple sign-in ([#4505](https://github.com/pierreb-devkit/Node/issues/4505)) ([6598c0f](https://github.com/pierreb-devkit/Node/commit/6598c0f9b0ed2b03f2100e9e11ab0a8cd5ecdbde)), references [#4504](https://github.com/pierreb-devkit/Node/issues/4504) [#4504](https://github.com/pierreb-devkit/Node/issues/4504) [#4504](https://github.com/pierreb-devkit/Node/issues/4504) [#4504](https://github.com/pierreb-devkit/Node/issues/4504)
+* **auth:** keep the attribution cookie small enough for a 4 KB proxy buffer ([91373b5](https://github.com/pierreb-devkit/Node/commit/91373b5bd8b61774a6f22aff13325a2451f9f5a2))
+* **auth:** open no session on a password reset when sign-in is off ([#4460](https://github.com/pierreb-devkit/Node/issues/4460)) ([322ed6e](https://github.com/pierreb-devkit/Node/commit/322ed6e8c528d7f5b9fb67b1e1d88b8bac9f0ff4))
+* **billing:** count the meter for fail-closed subscriptions ([#4452](https://github.com/pierreb-devkit/Node/issues/4452)) ([80206c6](https://github.com/pierreb-devkit/Node/commit/80206c6fb5cbd3f20d2d7ea4bd1e9a64f6e0c4f8)), references [#4451](https://github.com/pierreb-devkit/Node/issues/4451)
+* **billing:** no quota or runaway alert for a meterExempt organization ([#4454](https://github.com/pierreb-devkit/Node/issues/4454)) ([113568d](https://github.com/pierreb-devkit/Node/commit/113568d0625c350cdc2d90f233a6e260eb2a36e9)), closes [#4453](https://github.com/pierreb-devkit/Node/issues/4453)
+* **core:** load module files in a fixed order, whatever the glob version ([#4466](https://github.com/pierreb-devkit/Node/issues/4466)) ([88ccb17](https://github.com/pierreb-devkit/Node/commit/88ccb175dfc4fd0c87b1ac0fde091c00d85b314a)), closes [#4465](https://github.com/pierreb-devkit/Node/issues/4465), references [#4465](https://github.com/pierreb-devkit/Node/issues/4465)
+* **deps:** refresh the lock file to close runtime security alerts ([#4495](https://github.com/pierreb-devkit/Node/issues/4495)) ([8377733](https://github.com/pierreb-devkit/Node/commit/83777338bd1e6aab0344faa4a37b0755a776c41d))
+* **express:** send the HSTS max-age in seconds ([#4462](https://github.com/pierreb-devkit/Node/issues/4462)) ([da91a65](https://github.com/pierreb-devkit/Node/commit/da91a655436f6a53b538bb849be730a93f8f100a))
+* **invitations:** erase a deleted account that has no email address ([c91e05e](https://github.com/pierreb-devkit/Node/commit/c91e05ea63170e561b1c5deb891167f7e5edcf12))
+* **invitations:** resending an expired invitation renews its end date ([#4499](https://github.com/pierreb-devkit/Node/issues/4499)) ([64309e9](https://github.com/pierreb-devkit/Node/commit/64309e98137ee01879b233dc12e17735df6a499e)), closes [#4498](https://github.com/pierreb-devkit/Node/issues/4498)
+* **log:** hide the token parameter in the request log ([#4488](https://github.com/pierreb-devkit/Node/issues/4488)) ([e0e3fe9](https://github.com/pierreb-devkit/Node/commit/e0e3fe937574c515dc8273042df77d3e527d2ee7))
+* **organizations:** an invitation joins its organization once ([#4409](https://github.com/pierreb-devkit/Node/issues/4409)) ([ffe675a](https://github.com/pierreb-devkit/Node/commit/ffe675a2a80d34ef56a0c5d184cd4716a089ef48))
+* **organizations:** ask for a verified address before accepting an invitation ([8d8aa6b](https://github.com/pierreb-devkit/Node/commit/8d8aa6bb95c5db6cda2c82c30bee942df08b818e))
+* **organizations:** join with the verified address the organization knows ([3d4b977](https://github.com/pierreb-devkit/Node/commit/3d4b9779a9359a8dccddaa47b1e91a365146c21c))
+* **organizations:** withdraw invitations when an unverified address changes ([ce7b10a](https://github.com/pierreb-devkit/Node/commit/ce7b10a4c0bfabb34e9777ce4d99d2a0d7e0a33b))
+* **responses:** client errors answer a real errorCode instead of SERVER_ERROR ([#4380](https://github.com/pierreb-devkit/Node/issues/4380)) ([b21d996](https://github.com/pierreb-devkit/Node/commit/b21d996c448c83640347897f2a6c7cf908c3866b)), closes [#4330](https://github.com/pierreb-devkit/Node/issues/4330)
+* **security:** require and pin Node 26.15.1 (CVE-2026-143945) ([#4501](https://github.com/pierreb-devkit/Node/issues/4501)) ([2efee20](https://github.com/pierreb-devkit/Node/commit/2efee20b719e0e075c359399e8de394ff49cbd22))
+* **seed:** wait for the old test user to be removed ([#4520](https://github.com/pierreb-devkit/Node/issues/4520)) ([#4521](https://github.com/pierreb-devkit/Node/issues/4521)) ([9d5e13e](https://github.com/pierreb-devkit/Node/commit/9d5e13e2715db19b866ea6c571573584d2c1320d))
+* **uploads:** cap the pixels the image route decodes ([#4410](https://github.com/pierreb-devkit/Node/issues/4410)) ([c250257](https://github.com/pierreb-devkit/Node/commit/c2502573a1b76d0588f965890ca87d175757e662))
+* **users:** a save never writes back an unchanged address ([6e57c3e](https://github.com/pierreb-devkit/Node/commit/6e57c3e1040de204fca6722c9cb5cb6d631994a9))
+* **users:** cap the roles list at the roles that exist ([#4514](https://github.com/pierreb-devkit/Node/issues/4514)) ([2d32652](https://github.com/pierreb-devkit/Node/commit/2d32652ed0f0f955b6c9f4bcedaddcfb89900cb1))
+* **users:** delete the old avatar after the save, accept a text session length ([9cdf9f9](https://github.com/pierreb-devkit/Node/commit/9cdf9f9694eae44e72b7518346422d3fa5ca97b0))
+* **users:** guard accounts without a password, keep a saved avatar when clean-up fails ([39794da](https://github.com/pierreb-devkit/Node/commit/39794da2d9d8a35ee4c02c66a698193bd6dcb73c))
+* **users:** keep session renewals and saves consistent with a password change ([38efffa](https://github.com/pierreb-devkit/Node/commit/38efffaee77d22da1bb8089ac6f11e1170a97cda))
+* **users:** the signup verifies only the address it read ([8b3be3c](https://github.com/pierreb-devkit/Node/commit/8b3be3caf8bebb98784f38b8973bc1a063c61e2b))
+
+### Features
+
+* **auth:** an OAuth sign-up joins an organization at once only from the invite link ([#4444](https://github.com/pierreb-devkit/Node/issues/4444)) ([f189ce3](https://github.com/pierreb-devkit/Node/commit/f189ce30d40e50ddb2adb404b42ed053af324666))
+* **auth:** do not send the same account mail twice in a row ([#4430](https://github.com/pierreb-devkit/Node/issues/4430)) ([7af86fa](https://github.com/pierreb-devkit/Node/commit/7af86fa47e395de0fa9ed68b95b4658d46fb3dcc)), references [#4419](https://github.com/pierreb-devkit/Node/issues/4419)
+* **auth:** keep first-touch attribution on an OAuth signup ([3b45983](https://github.com/pierreb-devkit/Node/commit/3b45983099e562ed639f128158e1df96234abc38)), closes [#4490](https://github.com/pierreb-devkit/Node/issues/4490)
+* **auth:** keep the OAuth request state in a short-lived cookie ([#4431](https://github.com/pierreb-devkit/Node/issues/4431)) ([38ec15a](https://github.com/pierreb-devkit/Node/commit/38ec15a979851cd0f2e737389b15365b65908d5a)), references [#4421](https://github.com/pierreb-devkit/Node/issues/4421)
+* **auth:** rate limit the password change route per user ([#4432](https://github.com/pierreb-devkit/Node/issues/4432)) ([3edd41e](https://github.com/pierreb-devkit/Node/commit/3edd41e4e21384b0ef13d25a9f795a01b97edf78)), closes [#4417](https://github.com/pierreb-devkit/Node/issues/4417)
+* **auth:** record the date of a user's last password change ([#4414](https://github.com/pierreb-devkit/Node/issues/4414)) ([7f2e180](https://github.com/pierreb-devkit/Node/commit/7f2e1804c0eda61d191ed893f254f5efc4401a87))
+* **invitations:** copy an invite link and join in one step from the invite email ([#4486](https://github.com/pierreb-devkit/Node/issues/4486)) ([64b3dad](https://github.com/pierreb-devkit/Node/commit/64b3dadc331ca0a97bea34ad402972994dc9f399)), closes [#4408](https://github.com/pierreb-devkit/Node/issues/4408), references [#4408](https://github.com/pierreb-devkit/Node/issues/4408) [#4408](https://github.com/pierreb-devkit/Node/issues/4408)
+* **organizations:** add a member by email, show a pending member by email ([#4429](https://github.com/pierreb-devkit/Node/issues/4429)) ([4930353](https://github.com/pierreb-devkit/Node/commit/49303531f5e07ea1feaa0790420212d2f273c91e)), closes [#4423](https://github.com/pierreb-devkit/Node/issues/4423)
+* **organizations:** the member lookup answers the email only ([#4448](https://github.com/pierreb-devkit/Node/issues/4448)) ([186d869](https://github.com/pierreb-devkit/Node/commit/186d8695400f393a518b8f539b7b64dd741da42d))
+* **users:** an email change asks for the current password ([#4450](https://github.com/pierreb-devkit/Node/issues/4450)) ([1772c9a](https://github.com/pierreb-devkit/Node/commit/1772c9a2dfcb103192663fd0a4a323db56aae1e4)), closes [#4449](https://github.com/pierreb-devkit/Node/issues/4449)
+* **users:** clean avatars and invitations when an account is deleted ([0f46561](https://github.com/pierreb-devkit/Node/commit/0f4656197bca855b7c1a10b89667ad51d3236294))
+
 # [2.1.0](https://github.com/pierreb-devkit/Node/compare/v2.0.1...v2.1.0) (2026-12-02)
 
 
