@@ -156,6 +156,16 @@ describe('Requests that overlap a password change:', () => {
     expect(await User.findById(user.id).lean()).toMatchObject({ firstName: 'Late', email, emailVerified: false, emailVerificationToken });
   });
 
+  test.each([{ emailVerified: true }, { emailVerificationToken: 'signup-token' }])('a verification of the address read before a change is refused: %j', async (edit) => {
+    jest.spyOn(mailer, 'isConfigured').mockReturnValue(true);
+    jest.spyOn(mailer, 'sendMail').mockResolvedValue({ accepted: [] });
+    const stale = await UserService.getBrut({ id: user.id });
+    await UserService.update(await UserService.getBrut({ id: user.id }), { email: `new-${user.email}` });
+    const before = await User.findById(user.id).lean();
+    await expect(UserService.update(stale, edit, 'recover')).rejects.toMatchObject({ status: 409 });
+    expect(await User.findById(user.id).lean()).toMatchObject({ emailVerified: false, emailVerificationToken: before.emailVerificationToken });
+  });
+
   test('a save writes only its own fields', async () => {
     const stale = await UserService.getBrut({ id: user.id });
     await User.updateOne({ _id: user.id }, { roles: ['user', 'admin'], lastName: 'Kept' });

@@ -153,7 +153,7 @@ const releaseMailToken = async (id, kind, token) => {
  * @param {Object} body - fields to update
  * @param {string} [option] - update mode: 'admin', 'recover', or undefined for user self-update
  * @returns {Promise<Object>} updated user (sanitized)
- * @throws {AppError} 409 when the password changed since `user` was read
+ * @throws {AppError} 409 when the password changed since `user` was read, or the address a 'recover' edit verifies
  */
 const update = async (user, body, option) => {
   const { email: previousEmail, password: previousPassword } = user;
@@ -191,10 +191,10 @@ const update = async (user, body, option) => {
 
   // Values are read back from the document, which casts them (lowercase email).
   const plain = typeof user.toObject === 'function' ? user.toObject() : user;
-  const result = await UserRepository.update(
-    _.pick(plain, ['_id', ...Object.keys(edit || {})]),
-    { password: previousPassword || { $in: [null, ''] } },
-  );
+  const conditions = { password: previousPassword || { $in: [null, ''] } };
+  // The signup verifies the address it read, never one the account took since.
+  if (option === 'recover' && previousEmail && (_.has(edit, 'emailVerified') || _.has(edit, 'emailVerificationToken'))) conditions.email = previousEmail;
+  const result = await UserRepository.update(_.pick(plain, ['_id', ...Object.keys(edit || {})]), conditions);
   if (!result) throw new AppError('The account changed in the meantime. Please try again.', { status: 409, code: 'CONFLICT' });
 
   // Fire-and-forget the re-verification mail to the NEW address (same template and
