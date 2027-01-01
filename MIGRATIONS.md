@@ -7,7 +7,7 @@ Breaking changes and upgrade notes for downstream projects.
 ## Session renewal and user updates around a password change (2026-12-29, #4529)
 
 - `GET /api/auth/token` and `POST /api/organizations/:organizationId/switch` renew the session with a new end date and keep the date (`iat`) of the session they renew. Existing sessions keep working.
-- `UserService.update(user, body, option)` writes only the fields of `body` that the option allows. Before, it wrote the whole `user` it was given. It throws a 409 when the password changed since `user` was read, or when the account is gone.
+- `UserService.update(user, body, option)` writes only the fields of `body` that the option allows. Before, it wrote the whole `user` it was given. An `email` equal to the one of `user` is not written. It throws a 409 when the password changed since `user` was read, or when the account is gone.
 - The `jwt` strategy gives `{ iat }` as `req.authInfo`.
 
 ### Action for downstream

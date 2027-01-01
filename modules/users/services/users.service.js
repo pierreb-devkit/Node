@@ -161,6 +161,8 @@ const update = async (user, body, option) => {
   if (!option) edit = removeSensitive(body, config.whitelists.users.update);
   else if (option === 'admin') edit = removeSensitive(body, config.whitelists.users.updateAdmin);
   else if (option === 'recover') edit = removeSensitive(body, config.whitelists.users.recover);
+  // An address the body only repeats is not written: the db may hold a newer one, with its own token.
+  if (!isEmailChange(previousEmail, edit?.email)) edit = _.omit(edit, 'email');
   user = _.assignIn(user, edit);
 
   // #3825 — an email change through the self ('update') or admin ('updateAdmin')

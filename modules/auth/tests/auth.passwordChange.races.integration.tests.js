@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import { jest, beforeAll, beforeEach, afterEach, describe, test, expect } from '@jest/globals';
 
 import { bootstrap } from '../../../lib/app.js';
+import mailer from '../../../lib/helpers/mailer/index.js';
 import config from '../../../config/index.js';
 
 /**
@@ -140,6 +141,19 @@ describe('Requests that overlap a password change:', () => {
     } finally {
       config.jwt.expiresIn = expiresIn;
     }
+  });
+
+  test('a save that repeats an address changed in the meantime leaves the new one', async () => {
+    jest.spyOn(mailer, 'isConfigured').mockReturnValue(true);
+    jest.spyOn(mailer, 'sendMail').mockResolvedValue({ accepted: [] });
+    const stale = await UserService.getBrut({ id: user.id });
+    const email = `new-${user.email}`;
+    await UserService.update(await UserService.getBrut({ id: user.id }), { email });
+    const { emailVerificationToken } = await User.findById(user.id).lean();
+    expect(emailVerificationToken).toBeTruthy();
+    const saved = await UserService.update(stale, { firstName: 'Late', email: user.email });
+    expect(saved).toMatchObject({ firstName: 'Late', email });
+    expect(await User.findById(user.id).lean()).toMatchObject({ firstName: 'Late', email, emailVerified: false, emailVerificationToken });
   });
 
   test('a save writes only its own fields', async () => {
