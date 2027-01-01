@@ -76,7 +76,7 @@ current organization = the org. An existing account is added with the organizati
 - On open signup OAuth honors only an org invite; a platform invite is left untouched, as before.
 - The join itself happens in organizations' `handleSignupOrganization`, which asks the resolver
   this module registers (`registerSignupMembershipResolver`, `organizations.signup.registry.js`):
-  the org invite this user accepted (verifyEmail, OAuth), else the one claimed in flight for their
+  the org invite this user accepted (verifyEmail, OAuth), while their address is the invited one, else the one claimed in flight for their
   email (local signup — the invite is finalized after provisioning). An unclaimed pending invite
   never counts.
 - Email check (E6), for an email + password signup with strict verification + a mailer:
@@ -85,6 +85,8 @@ current organization = the org. An existing account is added with the organizati
   - from a **copied** link, or any invite without a valid proof → not verified, nothing joins at
     signup; the join happens at `verifyEmail`. Anyone may hold a copied link, so skipping the check
     would give its holder a verified account on someone else's address.
+    The join also needs the invited address: an account that changed its address first gets its own
+    workspace, and the organization can add that account as a member.
     `verifyEmail` works only for the signed-in owner of the account, so a verification email opened
     by somebody else activates nothing. The invited person gets the account with a password reset,
     which also verifies the address and runs the join.

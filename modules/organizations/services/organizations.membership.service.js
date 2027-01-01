@@ -308,16 +308,22 @@ const createJoinRequest = async (userId, organizationId) => {
 /**
  * @function approveRequest
  * @description Approve a pending membership request — sets status to active and optionally sets user's currentOrganization.
+ *   When mailer is configured, the person's address must be verified: it may have changed since the request.
  * @param {Object} membership - The pending membership to approve.
  * @returns {Promise<Object>} The updated membership.
+ * @throws {AppError} 409 if mailer is configured and the person's email is not verified.
  */
 const approveRequest = async (membership) => {
+  const userId = membership.userId._id || membership.userId;
+  const userDoc = await UserService.getBrut({ id: String(userId) });
+  if (mailer.isConfigured() && !userDoc?.emailVerified) {
+    throw new AppError('This person has not verified their email address yet', { status: 409, code: 'CONFLICT' });
+  }
+
   membership.status = MEMBERSHIP_STATUSES.ACTIVE;
   const result = await MembershipRepository.update(membership);
 
   // Set currentOrganization if user doesn't have one
-  const userId = membership.userId._id || membership.userId;
-  const userDoc = await UserService.getBrut({ id: String(userId) });
   if (userDoc && !userDoc.currentOrganization) {
     await UserService.updateById(userDoc._id, {
       currentOrganization: membership.organizationId._id || membership.organizationId,
@@ -325,16 +331,14 @@ const approveRequest = async (membership) => {
   }
 
   if (mailer.isConfigured()) {
-    const approvedUserId = membership.userId._id || membership.userId;
-    const user = await UserService.getBrut({ id: String(approvedUserId) });
     const org = await OrganizationRepository.get(membership.organizationId._id || membership.organizationId);
-    if (user?.email && org?.name) {
+    if (userDoc?.email && org?.name) {
       mailer.sendMail({
-        to: user.email,
+        to: userDoc.email,
         subject: `Your request to join ${org.name} has been approved`,
         template: 'org-request-approved',
         params: {
-          displayName: [user.firstName, user.lastName].filter(Boolean).join(' '),
+          displayName: [userDoc.firstName, userDoc.lastName].filter(Boolean).join(' '),
           orgName: org.name,
         },
       }).catch((err) => logger.warn('organizations.membership.approveRequest: approval email failed', { message: err?.message, stack: err?.stack }));

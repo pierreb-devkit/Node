@@ -4,6 +4,19 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Joining an organization: the verified address counts (2026-12-29, #4532)
+
+- An organization invitation used at sign-up joins the organization only when the address the person verifies is the invited one. After a change of address before the verification, the account gets its own workspace instead.
+- Approving a join request answers 409 while the person's address is not verified (it may have changed since the request). The request stays pending: it can be approved once the address is verified, or rejected at any time.
+- Invitations already sent keep working: same links, same end dates. Members do not change.
+- No new stored field and no migration. An app without a mailer does not change.
+
+### Action for downstream
+
+- None for the stack web app: it shows the message.
+
+---
+
 ## Session renewal and user updates around a password change (2026-12-29, #4529)
 
 - `GET /api/auth/token` and `POST /api/organizations/:organizationId/switch` renew the session with a new end date and keep the date (`iat`) of the session they renew. Existing sessions keep working.

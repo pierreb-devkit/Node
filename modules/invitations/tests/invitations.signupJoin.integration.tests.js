@@ -528,6 +528,33 @@ describe('Invitations signup join:', () => {
       });
     });
 
+    test('address changed before it was verified → no join with the new one, the invited one still joins', async () => {
+      const inv = await invite('moved', 'admin');
+      const agent = request.agent(app);
+      userKeys.add('moved');
+      await agent.post(`/api/auth/signup?inviteToken=${inv.token}`)
+        .send({ firstName: 'moved', lastName: 'Tester', email: email('moved'), password, provider: 'local' }).expect(200);
+      const { _id } = await UserService.getBrut({ email: email('moved') });
+      /**
+       * @desc Change the address of the account, then verify the new one.
+       * @param {string} key - fixture key of the new address
+       * @returns {Promise<void>}
+       */
+      const moveTo = async (key) => {
+        await agent.put('/api/users').send({ email: email(key), currentPassword: password }).expect(200);
+        const { emailVerificationToken } = await UserService.getBrut({ id: String(_id) });
+        await agent.post(`/api/auth/verify-email/${emailVerificationToken}`).expect(200);
+      };
+
+      await moveTo('moved-new');
+      await expectPersonalWorkspace('moved-new');
+
+      const [own] = await MembershipRepository.list({ userId: _id });
+      await MembershipRepository.deleteMany({ _id: own._id });
+      await moveTo('moved');
+      expect((await MembershipRepository.list({ userId: _id, organizationId: orgId }))[0]).toMatchObject({ role: 'admin', status: 'active' });
+    });
+
     test('invite revoked while the signup runs (finalize lands nothing) → signup fails, no account, no membership', async () => {
       config.organizations.emailVerification = { mode: 'off' };
       const inv = await invite('revoking');
