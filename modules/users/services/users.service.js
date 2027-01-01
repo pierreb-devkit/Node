@@ -14,7 +14,7 @@ import passwordHelper from '../../../lib/helpers/password.js';
 import { weeklyWindowStart, fillWeeks } from '../../../lib/helpers/weeklyStats.js';
 import UserRepository from '../repositories/users.repository.js';
 import MembershipService from '../../organizations/services/organizations.membership.service.js';
-import { MEMBERSHIP_ROLES, MEMBERSHIP_STATUSES } from '../../organizations/lib/organizations.constants.js';
+import { MEMBERSHIP_ROLES, MEMBERSHIP_STATUSES, PENDING_SOURCES } from '../../organizations/lib/organizations.constants.js';
 import { runUserRemovedHandlers } from '../../organizations/lib/organizations.removal.registry.js';
 import { removeSensitive } from '../lib/users.sanitizeUser.js';
 import { createUnsubscribeToken } from '../lib/users.unsubscribeToken.js';
@@ -175,6 +175,7 @@ const update = async (user, body, option) => {
   // send a new verification mail would break OAuth linking with no recovery path.
   // The whitelist only filters the BODY, so the service can set these fields itself.
   let verificationToken = null;
+  const wasVerified = user.emailVerified;
   if (option !== 'recover' && mailer.isConfigured() && isEmailChange(previousEmail, user.email)) {
     verificationToken = crypto.randomBytes(20).toString('hex');
     const verification = {
@@ -201,6 +202,11 @@ const update = async (user, body, option) => {
   // params shape as the signup verification mail). Never blocks or fails the update;
   // re-sends are covered by POST /api/auth/resend-verification.
   if (verificationToken) {
+    // An invitation is made to an address. When the old one was never verified, its pending
+    // invitations do not follow the account to the new address; the organization can invite it again.
+    if (!wasVerified) {
+      await MembershipService.deleteMany({ userId: result._id, status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD });
+    }
     mailer.sendMail({
       template: 'verify-email',
       to: result.email,
@@ -224,11 +230,25 @@ const update = async (user, body, option) => {
  *       instead of a separate read-then-write that lets two concurrent requests for
  *       the same token both pass the read check.
  * @param {String} token - The raw emailVerificationToken from the verification link.
+ * @param {String} userId - The signed-in user, the only one the token can verify.
  * @returns {Promise<Object|null>} full ("brut", unsanitized — same convention as
  *   getBrut) user document, or null when the token could not be atomically consumed
- *   (unknown, expired, or already used).
+ *   (unknown, expired, already used, or of another account).
  */
-const consumeEmailVerificationToken = (token) => UserRepository.consumeEmailVerificationToken(token);
+const consumeEmailVerificationToken = (token, userId) => UserRepository.consumeEmailVerificationToken(token, userId);
+
+/**
+ * @desc Save a new password with a reset token, used up in the same update
+ *   (see the repository function).
+ * @param {Object} user - The full user document read with the token.
+ * @param {String} token - The raw resetPasswordToken from the mailed link.
+ * @param {String} password - The hashed new password.
+ * @returns {Promise<Object|null>} the updated user (sanitized), or null when the token no longer works.
+ */
+const consumeResetPasswordToken = async (user, token, password) => {
+  const result = await UserRepository.consumeResetPasswordToken(user, token, password);
+  return result && removeSensitive(result);
+};
 
 /**
  * @desc Atomically count a sign-in attempt and lock the account when it reaches the
@@ -650,6 +670,7 @@ export default {
   isEmailChange,
   update,
   consumeEmailVerificationToken,
+  consumeResetPasswordToken,
   countSigninAttempt,
   issueMailToken,
   releaseMailToken,

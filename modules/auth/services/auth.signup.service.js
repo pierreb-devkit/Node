@@ -418,4 +418,26 @@ const signup = async (req) => {
   return { user, orgResult };
 };
 
-export default { signup, isMailerConfigured, sendVerificationEmail };
+/**
+ * @desc Set up the workspace of a user whose email was just verified (verification link or
+ *   password reset). Idempotent, and best-effort: a failure is logged and never blocks the caller.
+ * @param {Object} user - The verified user (`emailVerified: true`).
+ * @returns {Promise<Object|null>} The user's organization, or null when none was set up.
+ */
+const provisionVerifiedUser = async (user) => {
+  // Verification mode 'off': the signup already ran the invite join, so a member
+  // removed since then must not rejoin by verifying the address.
+  const verificationOff = (config.organizations?.emailVerification?.mode ?? 'strict') === 'off';
+  try {
+    const { organization } = await AuthOrganizationService.handleSignupOrganization(user, verificationOff ? { join: false } : {});
+    return organization ?? null;
+  } catch (orgErr) {
+    logger.warn('[auth] org/grant provisioning after email verification failed (non-fatal)', {
+      userId: user.id,
+      error: orgErr?.message,
+    });
+    return null;
+  }
+};
+
+export default { signup, isMailerConfigured, sendVerificationEmail, provisionVerifiedUser };

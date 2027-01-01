@@ -19,6 +19,33 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Organization invitations: the address must be verified to accept (2026-12-29, #4528)
+
+- `PUT /api/membership-requests/:membershipId/accept` answers 403 while the account's email address is not verified, as a join request does. The invitation stays pending and can be accepted once the address is verified. An app without a mailer does not change.
+- When the app sends mail and an account changes an address it never verified, its pending invitations are withdrawn. The organization can invite the new address.
+- Declining an invitation, and joining from an invitation link at sign-up, do not change.
+
+### Action for downstream
+
+- None for the stack web app: it shows the message. A project with its own accept page tells the person to verify the address first.
+
+---
+
+## Breaking: the email verification link needs the account's session (2026-12-29, #4526)
+
+- `POST /api/auth/verify-email/:token` answers **401** without a session, and **400** when the token belongs to another account. Before, the token alone was enough.
+- `POST /api/auth/reset` now also marks the address as verified, and sets up the workspace (or the invited organization) when it was not verified yet: the reply's `user` then carries the `currentOrganization`. In that case the linked Google and Apple sign-ins are removed; signing in with one links it again when its address is the account's. A reset link works once, also for requests sent together.
+- The 400 `description` is now `This link is invalid, has expired, or belongs to another account.`
+- `UserService.consumeEmailVerificationToken(token, userId)` takes the user id. No new field, no config, no data migration.
+
+### Action for downstream
+
+- Ship the web update first, or together (pierreb-devkit/Vue#5075): its page asks for the sign-in, then verifies. An older page shows « Verification failed » to a person who is not signed in.
+- Any other client that calls this route sends the session cookie.
+- A test that posts a verification token signs in as that account first.
+
+---
+
 ## Google and Apple sign-in: only the profile is kept (2026-12-24, #4504)
 
 - A Google or Apple sign-in no longer stores `accessToken` and `refreshToken` in `providerData` or `additionalProvidersData`. The stack never used them. The rest of the profile does not change, and nobody has to sign in again.

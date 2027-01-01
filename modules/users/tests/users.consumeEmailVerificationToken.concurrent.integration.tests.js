@@ -50,8 +50,8 @@ describe('UserService.consumeEmailVerificationToken — concurrent verification 
     });
 
     const [r1, r2] = await Promise.all([
-      UserService.consumeEmailVerificationToken(token),
-      UserService.consumeEmailVerificationToken(token),
+      UserService.consumeEmailVerificationToken(token, created._id),
+      UserService.consumeEmailVerificationToken(token, created._id),
     ]);
 
     const results = [r1, r2];
@@ -86,7 +86,7 @@ describe('UserService.consumeEmailVerificationToken — concurrent verification 
     });
 
     try {
-      const result = await UserService.consumeEmailVerificationToken(token);
+      const result = await UserService.consumeEmailVerificationToken(token, created._id);
       expect(result).toBeNull();
     } finally {
       // Not covered by the afterEach's email-regex cleanup (this doc has no email).
@@ -96,7 +96,7 @@ describe('UserService.consumeEmailVerificationToken — concurrent verification 
 
   test('an expired token is never consumed', async () => {
     const token = `tok_expired_${Date.now()}`;
-    await User.create({
+    const created = await User.create({
       firstName: 'Expired',
       lastName: 'Token',
       email: 'verify-race-2@example.com',
@@ -106,13 +106,30 @@ describe('UserService.consumeEmailVerificationToken — concurrent verification 
       emailVerificationExpires: Date.now() - 1000,
     });
 
-    const result = await UserService.consumeEmailVerificationToken(token);
+    const result = await UserService.consumeEmailVerificationToken(token, created._id);
     expect(result).toBeNull();
+  });
+
+  test('a token of another account is never consumed, and stays valid for its owner', async () => {
+    const token = `tok_other_${Date.now()}`;
+    const [owner, other] = await Promise.all(['4', '5'].map((n) => User.create({
+      firstName: 'Other',
+      lastName: 'Account',
+      email: `verify-race-${n}@example.com`,
+      provider: 'local',
+      emailVerified: false,
+      ...(n === '4' ? { emailVerificationToken: token, emailVerificationExpires: Date.now() + 3600000 } : {}),
+    })));
+
+    expect(await UserService.consumeEmailVerificationToken(token, other._id)).toBeNull();
+    expect(await UserService.consumeEmailVerificationToken(token, undefined)).toBeNull();
+    expect((await User.findById(owner._id).lean()).emailVerified).toBe(false);
+    expect(await UserService.consumeEmailVerificationToken(token, owner._id)).not.toBeNull();
   });
 
   test('a replay after the token was already consumed returns null (single-use)', async () => {
     const token = `tok_replay_${Date.now()}`;
-    await User.create({
+    const created = await User.create({
       firstName: 'Replay',
       lastName: 'Guard',
       email: 'verify-race-3@example.com',
@@ -122,8 +139,8 @@ describe('UserService.consumeEmailVerificationToken — concurrent verification 
       emailVerificationExpires: Date.now() + 3600000,
     });
 
-    const first = await UserService.consumeEmailVerificationToken(token);
-    const second = await UserService.consumeEmailVerificationToken(token);
+    const first = await UserService.consumeEmailVerificationToken(token, created._id);
+    const second = await UserService.consumeEmailVerificationToken(token, created._id);
 
     expect(first).not.toBeNull();
     expect(second).toBeNull();

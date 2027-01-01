@@ -6,9 +6,10 @@ Organizations, memberships and the current-organization switch.
 
 - **An existing account** — `POST /api/organizations/:organizationId/members` (`addMember`):
   an owner/admin adds the user, by `email` (or `userId`), as a PENDING `owner_add` membership
-  the user accepts. Until then the organization sees that person by email only in the lookup
+  the user accepts, once their address is verified when the app sends mail. Until then the organization sees that person by email only in the lookup
   (`GET …/members/search`), by id and email only in the add response and the members list.
   Both the lookup and the add use the `api` rate-limit profile.
+  When the app sends mail, an account that changes an address it never verified loses its pending invitations.
 - **An email with no account** — the `invitations` module owns it:
   `POST /api/organizations/:organizationId/invitations` sends a signup invite that carries the
   organization and role (see `modules/invitations/README.md` § Organization invites). There is

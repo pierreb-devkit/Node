@@ -483,12 +483,14 @@ const addMember = async (organizationId, userId, role, addedBy) => {
  *       is approved by the owner via approveRequest, NOT accepted here);
  *     - `membership.userId` must equal `acceptingUserId` — the owner (or anyone
  *       else) accepting on the invitee's behalf is rejected.
+ *   When mailer is configured, the invited user's address must be verified first.
  *   Returns null on any consent-mismatch so the controller can answer 403/404
  *   without leaking which condition failed. On success, sets the user's
  *   currentOrganization if they have none (mirrors approveRequest).
  * @param {String} membershipId - The pending owner_add membership to accept.
  * @param {String} acceptingUserId - The authenticated user accepting (must be the invitee).
  * @returns {Promise<Object|null>} The activated membership, or null if not acceptable by this user.
+ * @throws {AppError} 403 if mailer is configured and the user's email is not verified.
  */
 const acceptMembership = async (membershipId, acceptingUserId) => {
   // Self-defending consent gate: an absent caller can never own a membership, and
@@ -507,11 +509,15 @@ const acceptMembership = async (membershipId, acceptingUserId) => {
     && membership.source === PENDING_SOURCES.OWNER_ADD;
   if (!isOwnerAddPending || membershipUserId !== String(acceptingUserId)) return null;
 
+  // The invitation was made to an address: an account that never verified its own cannot
+  // accept (`UserService.update` withdraws the invitations of an unverified address that changes).
+  const userDoc = await UserService.getBrut({ id: String(acceptingUserId) });
+  assertEmailVerified(userDoc);
+
   membership.status = MEMBERSHIP_STATUSES.ACTIVE;
   const result = await MembershipRepository.update(membership);
 
   // Set currentOrganization if the accepting user doesn't have one (parity with approveRequest).
-  const userDoc = await UserService.getBrut({ id: String(acceptingUserId) });
   if (userDoc && !userDoc.currentOrganization) {
     await UserService.updateById(userDoc._id, {
       currentOrganization: membership.organizationId._id || membership.organizationId,

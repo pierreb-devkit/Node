@@ -105,7 +105,7 @@ const update = (user, conditions = {}) => {
 };
 
 /**
- * @desc Atomically verify an email address: only a document whose
+ * @desc Atomically verify an email address: only the given user's document, whose
  *       emailVerificationToken matches, emailVerificationExpires is still in the
  *       future, AND email is a non-empty string is updated, in the SAME
  *       findOneAndUpdate that reads it — closing the read-then-write race where two
@@ -114,13 +114,15 @@ const update = (user, conditions = {}) => {
  *       token was already consumed, or a doc with no email (mirrors the previous
  *       controller-level `!user.email` guard), matches no document and returns null.
  * @param {String} token - The raw emailVerificationToken from the verification link.
+ * @param {String} userId - The signed-in user, the only one the token can verify.
  * @returns {Promise<Object|null>} the updated user document, or null when the token is
- *   missing, unknown, expired, already consumed, or the account has no email.
+ *   missing, unknown, expired, already consumed, of another account, or the account has no email.
  */
-const consumeEmailVerificationToken = (token) => {
-  if (!token) return Promise.resolve(null);
+const consumeEmailVerificationToken = (token, userId) => {
+  if (!token || !mongoose.Types.ObjectId.isValid(userId)) return Promise.resolve(null);
   return User.findOneAndUpdate(
     {
+      _id: userId,
       emailVerificationToken: token,
       emailVerificationExpires: { $gt: Date.now() },
       email: { $exists: true, $nin: [null, ''] },
@@ -129,6 +131,45 @@ const consumeEmailVerificationToken = (token) => {
       emailVerified: true,
       emailVerificationToken: null,
       emailVerificationExpires: null,
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).exec();
+};
+
+/**
+ * @desc Save a new password with a reset token, in one update that also uses the token up:
+ *       of requests that arrive together, one matches. The filter holds the address and the
+ *       verified state the caller read, so a change made meanwhile is never undone.
+ *       The token was mailed to the address, so the address becomes verified. When it was
+ *       not verified yet, the linked sign-ins (Google, Apple) are dropped: they were added
+ *       before anyone proved this address.
+ * @param {Object} user - The user read with the token.
+ * @param {String} token - The raw resetPasswordToken from the mailed link.
+ * @param {String} password - The hashed new password.
+ * @returns {Promise<Object|null>} the updated user document, or null when the token is used,
+ *   expired, or the account changed since it was read.
+ */
+const consumeResetPasswordToken = (user, token, password) => {
+  if (!token) return Promise.resolve(null);
+  return User.findOneAndUpdate(
+    {
+      _id: user._id,
+      email: user.email,
+      emailVerified: user.emailVerified ? true : { $ne: true },
+      resetPasswordToken: token,
+      resetPasswordExpires: { $gt: Date.now() },
+    },
+    {
+      $set: {
+        password,
+        passwordChangedAt: new Date(),
+        resetPasswordToken: null,
+        resetPasswordExpires: null,
+        emailVerified: true,
+        emailVerificationToken: null,
+        emailVerificationExpires: null,
+      },
+      ...(user.emailVerified ? {} : { $unset: { additionalProvidersData: 1 } }),
     },
     { returnDocument: 'after', runValidators: true },
   ).exec();
@@ -349,6 +390,7 @@ export default {
   search,
   update,
   consumeEmailVerificationToken,
+  consumeResetPasswordToken,
   countSigninAttempt,
   issueMailToken,
   setMailTokenExpiry,
