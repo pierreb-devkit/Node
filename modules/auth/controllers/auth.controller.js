@@ -26,6 +26,7 @@ import MembershipService from '../../organizations/services/organizations.member
 import AnalyticsService from '../../../lib/services/analytics.js';
 import logger from '../../../lib/services/logger.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
+import renewSessionToken from '../../../lib/helpers/renewSessionToken.js';
 import tokenCookieOptions from '../../../lib/helpers/tokenCookieOptions.js';
 
 /**
@@ -252,9 +253,7 @@ const token = async (req, res) => {
     );
   }
 
-  const token = jwt.sign({ userId: user.id }, config.jwt.secret, {
-    expiresIn: config.jwt.expiresIn,
-  });
+  const token = renewSessionToken(req, user.id);
   const ability = await policy.defineAbilityFor(req.user, membership);
   const abilities = serializeAbilities(ability);
 
@@ -851,8 +850,9 @@ const getConfig = async (req, res) => {
 };
 
 /**
- * @desc Endpoint to verify a user email address using a token
- * @param {Object} req - Express request object (req.params.token)
+ * @desc Endpoint to verify the signed-in user's email address using a token. A token of
+ *   another account gets the same 400 as an unknown one.
+ * @param {Object} req - Express request object (req.params.token, req.user)
  * @param {Object} res - Express response object
  * @returns {Promise<void>} Sends JSON response indicating verification success or failure
  */
@@ -863,25 +863,12 @@ const verifyEmail = async (req, res) => {
     // provision a workspace. consumeEmailVerificationToken does both in one
     // findOneAndUpdate — only the first concurrent caller can match the still-unexpired
     // token; the second gets null and falls into the same 400 as an invalid token.
-    const user = await UserService.consumeEmailVerificationToken(req.params.token);
+    const user = await UserService.consumeEmailVerificationToken(req.params.token, req.user.id);
     if (!user) {
-      return responses.error(res, 400, 'Bad Request', 'Email verification token is invalid or has expired.')();
+      return responses.error(res, 400, 'Bad Request', 'This link is invalid, has expired, or belongs to another account.')();
     }
 
-    // Post-verification org setup — provision org/grant if not yet done (best-effort).
-    // handleSignupOrganization is idempotent: if the org already exists it converges
-    // without double-crediting. Failure must never block email verification success.
-    // Verification mode 'off': the signup already ran the invite join, so a member
-    // removed since then must not rejoin by clicking the verification link.
-    const verificationOff = (config.organizations?.emailVerification?.mode ?? 'strict') === 'off';
-    try {
-      await AuthOrganizationService.handleSignupOrganization(user, verificationOff ? { join: false } : {});
-    } catch (orgErr) {
-      logger.warn('[auth.verifyEmail] org/grant provisioning failed (non-fatal)', {
-        userId: user.id,
-        error: orgErr?.message,
-      });
-    }
+    await SignupService.provisionVerifiedUser(user);
 
     return responses.success(res, 'Email verified successfully')({ emailVerified: true });
   } catch (err) {

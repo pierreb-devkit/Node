@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 import AuthService from '../services/auth.service.js';
+import SignupService from '../services/auth.signup.service.js';
 import UserService from '../../users/services/users.service.js';
 import mails from '../../../lib/helpers/mailer/index.js';
 import getBaseUrl from '../../../lib/helpers/getBaseUrl.js';
@@ -79,7 +80,8 @@ const validateResetToken = async (req, res) => {
 };
 
 /**
- * @desc Endpoint to reset password from url with token. With `config.sign.in` off the
+ * @desc Endpoint to reset password from url with token. The token was mailed to the
+ *   account's address, so using it also verifies that address. With `config.sign.in` off the
  *   password changes but no session opens: the reply has no cookie and no user.
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
@@ -94,13 +96,18 @@ const reset = async (req, res) => {
     user = await UserService.getBrut({ resetPasswordToken: token });
     if (!user || !user.email) return responses.error(res, 400, 'Bad Request', 'Password reset token is invalid or has expired.')();
     const checkedPassword = AuthService.checkPassword(newPassword);
-    const edit = {
-      password: await AuthService.hashPassword(checkedPassword),
-      passwordChangedAt: new Date(),
-      resetPasswordToken: null,
-      resetPasswordExpires: null,
-    };
-    user = await UserService.update(user, edit, 'recover');
+    const { emailVerified: wasVerified } = user;
+    user = await UserService.consumeResetPasswordToken(user, token, await AuthService.hashPassword(checkedPassword));
+    if (!user) return responses.error(res, 400, 'Bad Request', 'Password reset token is invalid or has expired.')();
+    if (!wasVerified && await SignupService.provisionVerifiedUser(user)) {
+      // Read again: the workspace set-up may have given the user a current organization.
+      // Best-effort: the password is already changed and the link used.
+      const refreshed = await UserService.get({ id: user.id }).catch((err) => {
+        logger.warn('auth.password.reset: user refresh failed', { message: err?.message, stack: err?.stack });
+        return null;
+      });
+      user = refreshed ?? user;
+    }
     // send confirmation mail (fire-and-forget)
     mails.sendMail({
       template: 'reset-password-confirm-email',

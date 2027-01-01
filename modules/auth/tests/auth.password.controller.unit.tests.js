@@ -48,6 +48,10 @@ describe('auth.password.controller.forgot — same answer for every email (#3722
       },
     }));
 
+    jest.unstable_mockModule('../../../modules/auth/services/auth.signup.service.js', () => ({
+      default: { provisionVerifiedUser: jest.fn() },
+    }));
+
     jest.unstable_mockModule('../../../lib/helpers/mailer/index.js', () => ({
       default: {
         isConfigured: jest.fn().mockReturnValue(true),

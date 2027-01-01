@@ -110,6 +110,7 @@ describe('auth.controller.token — user projection:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = {
+      authInfo: { iat: 1700000000 },
       user: {
         id: 'u1',
         provider: 'local',
@@ -146,6 +147,7 @@ describe('auth.controller.token — user projection:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = {
+      authInfo: { iat: 1700000000 },
       user: {
         id: 'u2',
         provider: 'local',
@@ -183,6 +185,7 @@ describe('auth.controller.token — user projection:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = {
+      authInfo: { iat: 1700000000 },
       user: {
         id: 'u3',
         provider: 'local',
@@ -216,6 +219,7 @@ describe('auth.controller.token — user projection:', () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
     const req = {
+      authInfo: { iat: 1700000000 },
       user: {
         id: 'u4',
         provider: 'local',

@@ -63,8 +63,13 @@ export default (app) => {
   // token is expired/invalid/missing so the client cannot get silently re-logged in.
   app.route('/api/auth/signout').post(authLimiter, auth.signout);
 
-  // Email verification
-  app.route('/api/auth/verify-email/:token').post(authLimiter, auth.verifyEmail);
+  // Email verification — for the signed-in owner of the account only: the link proves the
+  // address, the session proves who chose the password.
+  app.route('/api/auth/verify-email/:token').post(
+    authLimiter,
+    passport.authenticate('jwt', { session: false }),
+    auth.verifyEmail,
+  );
   app.route('/api/auth/resend-verification').post(
     authLimiter,
     passport.authenticate('jwt', { session: false }),
