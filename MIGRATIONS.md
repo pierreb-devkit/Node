@@ -4,6 +4,21 @@ Breaking changes and upgrade notes for downstream projects.
 
 ---
 
+## Session renewal and user updates around a password change (2026-12-29, #4529)
+
+- `GET /api/auth/token` and `POST /api/organizations/:organizationId/switch` renew the session with a new end date and keep the date (`iat`) of the session they renew. Existing sessions keep working.
+- `UserService.update(user, body, option)` writes only the fields of `body` that the option allows. Before, it wrote the whole `user` it was given. An `email` equal to the one of `user` is not written. It throws a 409 when the password changed since `user` was read, when a `recover` edit verifies an address that changed since, or when the account is gone.
+- The `jwt` strategy gives `{ iat }` as `req.authInfo`.
+
+### Action for downstream
+
+- Search the project for `UserService.update(`: code that set other fields on `user` before the call must pass them in `body` (if the option allows them) or use `UserService.updateById`.
+- A project with its own copy of the `jwt` strategy passes `{ iat: jwtPayload.iat }` as the third argument of `done`, else the two routes above answer 500.
+- A project route that renews a session signs it with `lib/helpers/renewSessionToken.js`.
+- A unit test that calls these two controllers with a hand-made request adds `authInfo: { iat }`.
+
+---
+
 ## Organization invitations: the address must be verified to accept (2026-12-29, #4528)
 
 - `PUT /api/membership-requests/:membershipId/accept` answers 403 while the account's email address is not verified, as a join request does. The invitation stays pending and can be accepted once the address is verified. An app without a mailer does not change.

@@ -190,6 +190,7 @@ describe('Organizations controller unit tests:', () => {
       const req = mockReq({
         params: { organizationId: 'org2' },
         organization: { _id: 'org2', id: 'org2' },
+        authInfo: { iat: 1700000000 },
       });
       const res = mockRes();
 

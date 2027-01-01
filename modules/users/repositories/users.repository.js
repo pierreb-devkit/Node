@@ -93,12 +93,13 @@ const search = (input) => User.find(input).exec();
 
 /**
  * @desc Function to update a user in db
- * @param {Object} user
- * @returns {Promise<Object|null>} user
+ * @param {Object} user - the fields to write, with `_id`
+ * @param {Object} [conditions] - what the stored user must still match, `{}` by default
+ * @returns {Promise<Object|null>} user, or null when no stored user matches
  */
-const update = (user) => {
+const update = (user, conditions = {}) => {
   if (user._id) {
-    return User.findByIdAndUpdate(user._id, user, { returnDocument: 'after', runValidators: true }).exec();
+    return User.findOneAndUpdate({ ...conditions, _id: user._id }, user, { returnDocument: 'after', runValidators: true }).exec();
   }
   return new User(user).save();
 };
