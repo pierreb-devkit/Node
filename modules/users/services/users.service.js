@@ -14,7 +14,7 @@ import passwordHelper from '../../../lib/helpers/password.js';
 import { weeklyWindowStart, fillWeeks } from '../../../lib/helpers/weeklyStats.js';
 import UserRepository from '../repositories/users.repository.js';
 import MembershipService from '../../organizations/services/organizations.membership.service.js';
-import { MEMBERSHIP_ROLES, MEMBERSHIP_STATUSES } from '../../organizations/lib/organizations.constants.js';
+import { MEMBERSHIP_ROLES, MEMBERSHIP_STATUSES, PENDING_SOURCES } from '../../organizations/lib/organizations.constants.js';
 import { runUserRemovedHandlers } from '../../organizations/lib/organizations.removal.registry.js';
 import { removeSensitive } from '../lib/users.sanitizeUser.js';
 import { createUnsubscribeToken } from '../lib/users.unsubscribeToken.js';
@@ -169,6 +169,7 @@ const update = async (user, body, option) => {
   // send a new verification mail would break OAuth linking with no recovery path.
   // The whitelist only filters the BODY, so the service can set these fields itself.
   let verificationToken = null;
+  const wasVerified = user.emailVerified;
   if (option !== 'recover' && mailer.isConfigured() && isEmailChange(previousEmail, user.email)) {
     verificationToken = crypto.randomBytes(20).toString('hex');
     user.emailVerified = false;
@@ -185,6 +186,11 @@ const update = async (user, body, option) => {
   // params shape as the signup verification mail). Never blocks or fails the update;
   // re-sends are covered by POST /api/auth/resend-verification.
   if (verificationToken) {
+    // An invitation is made to an address. When the old one was never verified, its pending
+    // invitations do not follow the account to the new address; the organization can invite it again.
+    if (!wasVerified) {
+      await MembershipService.deleteMany({ userId: result._id, status: MEMBERSHIP_STATUSES.PENDING, source: PENDING_SOURCES.OWNER_ADD });
+    }
     mailer.sendMail({
       template: 'verify-email',
       to: result.email,
