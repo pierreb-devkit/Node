@@ -61,6 +61,18 @@ describe('Invitations signup join:', () => {
   };
 
   /**
+   * @desc Open the verification link of `key`, signed in as that account.
+   * @param {string} key - fixture key
+   * @param {string} token - the token of the link
+   * @returns {Promise<void>}
+   */
+  const verifyAs = async (key, token) => {
+    const session = request.agent(app);
+    await session.post('/api/auth/signin').send({ email: email(key), password }).expect(200);
+    await session.post(`/api/auth/verify-email/${token}`).expect(200);
+  };
+
+  /**
    * @desc Create an org invitation for `key` (as the org owner) and read its token from the DB.
    * @param {string} key - fixture key
    * @param {string} [role] - invited role
@@ -244,9 +256,30 @@ describe('Invitations signup join:', () => {
       expect(await MembershipRepository.list({ userId: user._id })).toHaveLength(0);
       expect((await Invitation.findById(inv._id)).status).toBe('accepted');
 
-      await request(app).post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(200);
+      await verifyAs('strict', user.emailVerificationToken);
       user = await expectJoined('strict', 'admin');
       expect(user.emailVerified).toBe(true);
+    });
+
+    test('copied link: the invited person never joins by the link alone, a password reset by email gives them the account and the seat', async () => {
+      const inv = await invite('reset', 'admin');
+      expect((await signup('reset', inv.token)).body.emailVerificationRequired).toBe(true);
+      let user = await UserService.getBrut({ email: email('reset') });
+
+      await request(app).post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(401);
+      await ownerAgent.post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(400);
+      user = await UserService.getBrut({ email: email('reset') });
+      expect(user.emailVerified).toBe(false);
+      expect(await MembershipRepository.list({ userId: user._id })).toHaveLength(0);
+
+      await UserService.issueMailToken(user.id, 'resetPassword', `reset-${suffix}`);
+      const res = await request(app).post('/api/auth/reset').send({ token: `reset-${suffix}`, newPassword: 'NewP@ss!Word123' }).expect(200);
+      expect(res.body.user.emailVerified).toBe(true);
+      expect(String(res.body.user.currentOrganization)).toBe(String(orgId));
+      user = await expectJoined('reset', 'admin');
+      expect(user.emailVerified).toBe(true);
+      expect(user.emailVerificationToken).toBeNull();
+      await request(app).post('/api/auth/signin').send({ email: email('reset'), password }).expect(401);
     });
 
     test('verification mode off + mailer → joins at signup, still not auto-verified', async () => {
@@ -267,7 +300,7 @@ describe('Invitations signup join:', () => {
       await ownerAgent.delete(`/api/organizations/${orgId}/members/${membership._id}`).expect(200);
 
       user = await UserService.getBrut({ email: email('removed') });
-      await request(app).post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(200);
+      await verifyAs('removed', user.emailVerificationToken);
       const after = await MembershipRepository.list({ userId: user._id });
       expect(after.some((m) => String(m.organizationId?._id || m.organizationId) === String(orgId))).toBe(false);
     });
@@ -333,7 +366,7 @@ describe('Invitations signup join:', () => {
         expect(res.status).toBe(200);
         expect(res.body.emailVerificationRequired).toBe(true);
         const user = await expectUnproven('mailforged');
-        await request(app).post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(200);
+        await verifyAs('mailforged', user.emailVerificationToken);
         await expectJoined('mailforged', 'admin');
       });
 
@@ -432,7 +465,7 @@ describe('Invitations signup join:', () => {
         const inv = await invite(key, role);
         expect((await signup(key, inv.token)).status).toBe(200);
         const { emailVerificationToken } = await UserService.getBrut({ email: email(key) });
-        await request(app).post(`/api/auth/verify-email/${emailVerificationToken}`).expect(200);
+        await verifyAs(key, emailVerificationToken);
         const user = await expectJoined(key, role);
         const [membership] = await MembershipRepository.list({ userId: user._id });
         const agent = request.agent(app);
@@ -450,7 +483,7 @@ describe('Invitations signup join:', () => {
         await agent.put('/api/users').send({ email: email(key), currentPassword: password }).expect(200);
         const { emailVerified, emailVerificationToken } = await UserService.getBrut({ id: userId });
         expect(emailVerified).toBe(false);
-        await request(app).post(`/api/auth/verify-email/${emailVerificationToken}`).expect(200);
+        await agent.post(`/api/auth/verify-email/${emailVerificationToken}`).expect(200);
       };
 
       /**
@@ -520,7 +553,7 @@ describe('Invitations signup join:', () => {
       await MembershipRepository.deleteMany({ organizationId: tmpOrg._id });
 
       const user = await UserService.getBrut({ email: email('orggone') });
-      await request(app).post(`/api/auth/verify-email/${user.emailVerificationToken}`).expect(200);
+      await verifyAs('orggone', user.emailVerificationToken);
       await expectPersonalWorkspace('orggone');
     });
   });

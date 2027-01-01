@@ -2050,7 +2050,7 @@ describe('Auth integration tests:', () => {
         const result = await agent.post('/api/auth/verify-email/invalid-token-xyz').expect(400);
         expect(result.body.type).toBe('error');
         expect(result.body.message).toBe('Bad Request');
-        expect(result.body.description).toBe('Email verification token is invalid or has expired.');
+        expect(result.body.description).toBe('This link is invalid, has expired, or belongs to another account.');
       } catch (err) {
         console.log(err);
         expect(err).toBeFalsy();
@@ -2080,6 +2080,64 @@ describe('Auth integration tests:', () => {
       }
     });
 
+    test('should verify only for the signed-in owner of the account', async () => {
+      const token = 'owner-only-token-789';
+      const other = request.agent(app);
+      const otherUser = (await other.post('/api/auth/signup').send({
+        firstName: 'Other', lastName: 'Test', email: 'verify-other@test.com', password: verifyPassword, provider: 'local',
+      }).expect(200)).body.user;
+      try {
+        const dbUser = await UserService.getBrut({ email: verifyEmail });
+        dbUser.emailVerified = false;
+        dbUser.emailVerificationToken = token;
+        dbUser.emailVerificationExpires = new Date(Date.now() + 24 * 3600000);
+        await dbUser.save();
+
+        await request(app).post(`/api/auth/verify-email/${token}`).expect(401);
+        const refused = await other.post(`/api/auth/verify-email/${token}`).expect(400);
+        expect(refused.body.description).toBe('This link is invalid, has expired, or belongs to another account.');
+        expect((await UserService.getBrut({ email: verifyEmail })).emailVerified).toBe(false);
+
+        const owner = request.agent(app);
+        await owner.post('/api/auth/signin').send({ email: verifyEmail, password: verifyPassword }).expect(200);
+        await owner.post(`/api/auth/verify-email/${token}`).expect(200);
+        expect((await UserService.getBrut({ email: verifyEmail })).emailVerified).toBe(true);
+      } finally {
+        await UserService.remove(otherUser);
+      }
+    });
+
+    test('should verify the address on a password reset, and set up the workspace as the link does', async () => {
+      const configured = jest.spyOn(mails, 'isConfigured').mockReturnValue(true);
+      const sendMail = jest.spyOn(mails, 'sendMail').mockResolvedValue({ accepted: ['x'] });
+      const email = 'verify-reset@test.com';
+      let created;
+      try {
+        const signup = await request(app).post('/api/auth/signup').send({
+          firstName: 'Reset', lastName: 'Test', email, password: verifyPassword, provider: 'local',
+        }).expect(200);
+        created = signup.body.user;
+        const before = await UserService.getBrut({ email });
+        expect(before.emailVerified).toBe(false);
+        expect(before.currentOrganization ?? null).toBeNull();
+
+        await request(app).post('/api/auth/forgot').send({ email }).expect(200);
+        const { resetPasswordToken } = await getUserWithResetToken(email);
+        const result = await request(app).post('/api/auth/reset').send({ token: resetPasswordToken, newPassword: 'NewP@ss!Word123' }).expect(200);
+
+        const after = await UserService.getBrut({ email });
+        expect(after.emailVerified).toBe(true);
+        expect(after.emailVerificationToken).toBeNull();
+        expect(after.currentOrganization).toBeTruthy();
+        expect(result.body.user.emailVerified).toBe(true);
+        expect(String(result.body.user.currentOrganization)).toBe(String(after.currentOrganization));
+      } finally {
+        configured.mockRestore();
+        sendMail.mockRestore();
+        if (created) await UserService.remove(created);
+      }
+    });
+
     test('should return 400 for expired verification token', async () => {
       try {
         const dbUser = await UserService.getBrut({ email: verifyEmail });
@@ -2090,7 +2148,7 @@ describe('Auth integration tests:', () => {
 
         const result = await agent.post('/api/auth/verify-email/expired-test-token-456').expect(400);
         expect(result.body.type).toBe('error');
-        expect(result.body.description).toBe('Email verification token is invalid or has expired.');
+        expect(result.body.description).toBe('This link is invalid, has expired, or belongs to another account.');
       } catch (err) {
         console.log(err);
         expect(err).toBeFalsy();
