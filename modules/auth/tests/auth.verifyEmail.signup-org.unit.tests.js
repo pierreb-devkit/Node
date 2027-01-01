@@ -123,7 +123,7 @@ describe('auth.controller verifyEmail — handleSignupOrganization wiring:', () 
   test('calls handleSignupOrganization when email verification succeeds', async () => {
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
-    const req = { params: { token: 'tok' } };
+    const req = { params: { token: 'tok' }, user: { id: 'user_001' } };
     const res = {};
 
     await AuthController.verifyEmail(req, res);
@@ -141,7 +141,7 @@ describe('auth.controller verifyEmail — handleSignupOrganization wiring:', () 
 
     const { default: AuthController } = await import('../../../modules/auth/controllers/auth.controller.js');
 
-    const req = { params: { token: 'tok' } };
+    const req = { params: { token: 'tok' }, user: { id: 'user_001' } };
     const res = {};
 
     // Email verification must NOT fail because of an org-setup error
