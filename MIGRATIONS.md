@@ -7,7 +7,7 @@ Breaking changes and upgrade notes for downstream projects.
 ## Organization invitations: the address must be verified to accept (2026-12-29, #4528)
 
 - `PUT /api/membership-requests/:membershipId/accept` answers 403 while the account's email address is not verified, as a join request does. The invitation stays pending and can be accepted once the address is verified. An app without a mailer does not change.
-- When an account changes an address it never verified, its pending invitations are withdrawn. The organization can invite the new address.
+- When the app sends mail and an account changes an address it never verified, its pending invitations are withdrawn. The organization can invite the new address.
 - Declining an invitation, and joining from an invitation link at sign-up, do not change.
 
 ### Action for downstream
